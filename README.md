@@ -8,7 +8,7 @@ Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University
 
 | # | Folder | What it builds | Status |
 |---|--------|----------------|--------|
-| 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | Not started |
+| 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | In progress |
 | 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | Not started |
 | 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | Not started |
 | 4 | `phase-4-resistance-clock` | Annual country-level resistance index with accountability tied to it | Not started |

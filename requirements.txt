@@ -1,2 +1,6 @@
 anthropic
 python-dotenv
+requests
+openpyxl
+chembl-webresource-client
+biopython

@@ -5,3 +5,5 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 data/raw/
+phase-1-intelligence-layer/data/
+phase_1_intelligence_layer
