@@ -5,12 +5,19 @@ from __future__ import annotations
 import sqlite3
 from collections import defaultdict
 
+from rdkit import Chem
+
 from .config import (
     normalize_organism, ANTIBIOTIC_DRUG_CLASS, _CLASS_ANTIBIOTICS,
     DEFAULT_RESISTANCE_THRESHOLD, DEFAULT_TOP_N, DEFAULT_MIN_ISOLATES,
 )
 from .schema import AggregatedResistance, MatchResult, Molecule
 from .store import get_aggregated_alerts, _row_to_molecule
+
+# SMARTS for structure-based drug class detection
+_QUINOLONE = Chem.MolFromSmarts("[#6]1~[#6](~[#8])~[#6](~[#6](=O)~[#8])~[#6]~[#7]~[#6]~1")
+_BETALACTAM = Chem.MolFromSmarts("C(=O)1NCC1")
+_SULFONAMIDE = Chem.MolFromSmarts("[#16](=O)(=O)[#7]")
 
 
 def match_all_alerts(
@@ -33,8 +40,12 @@ def match_all_alerts(
             excluded_names.update(_CLASS_ANTIBIOTICS.get(cls, set()))
 
         candidates = _find_candidates(conn, pathogen, top_n * 2)
-        candidates = _exclude_drug_class(candidates, excluded_names)
+        candidates, removed = _exclude_drug_class(candidates, excluded_classes, excluded_names)
         candidates = _rank_candidates(candidates, pathogen)
+
+        if removed:
+            parts = [f"{count} {cls}" for cls, count in sorted(removed.items())]
+            print(f"[match] {pathogen}: excluded {sum(removed.values())} candidates ({', '.join(parts)})")
 
         peptides = [m for m in candidates if m.mol_type == "peptide"][:top_n]
         small_mols = [m for m in candidates if m.mol_type == "small_molecule"][:top_n]
@@ -85,16 +96,75 @@ def get_match_type(mol: Molecule, pathogen: str) -> str:
     return "genus"
 
 
-def _exclude_drug_class(candidates: list[Molecule], excluded_names: set[str]) -> list[Molecule]:
-    """Remove molecules whose name contains an antibiotic in the excluded drug classes."""
+def _exclude_drug_class(
+    candidates: list[Molecule],
+    excluded_classes: set[str],
+    excluded_names: set[str],
+) -> tuple[list[Molecule], dict[str, int]]:
+    """Remove molecules matching excluded drug classes by structure (SMARTS) or name."""
     kept = []
+    removed: dict[str, int] = {}
     for m in candidates:
-        if m.source == "chembl":
+        if m.mol_type != "small_molecule":
+            kept.append(m)
+            continue
+        hit_class = _detect_drug_class_structure(m.smiles, excluded_classes)
+        if not hit_class:
             name_lower = m.name.lower()
-            if any(ab in name_lower for ab in excluded_names):
-                continue
-        kept.append(m)
-    return kept
+            for cls in excluded_classes:
+                names = _CLASS_ANTIBIOTICS.get(cls, set())
+                if any(ab in name_lower for ab in names):
+                    hit_class = cls
+                    break
+        if hit_class:
+            removed[hit_class] = removed.get(hit_class, 0) + 1
+        else:
+            kept.append(m)
+    return kept, removed
+
+
+def _detect_drug_class_structure(smiles: str | None, excluded: set[str]) -> str | None:
+    """Check SMILES against SMARTS patterns for excluded drug classes."""
+    if not smiles:
+        return None
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+    if "Fluoroquinolones" in excluded and mol.HasSubstructMatch(_QUINOLONE):
+        return "Fluoroquinolones"
+    if "Sulfonamides" in excluded and mol.HasSubstructMatch(_SULFONAMIDE):
+        return "Sulfonamides"
+    if mol.HasSubstructMatch(_BETALACTAM):
+        bl_class = _classify_betalactam(mol)
+        if bl_class and bl_class in excluded:
+            return bl_class
+    return None
+
+
+def _classify_betalactam(mol) -> str | None:
+    """Distinguish penicillin / cephalosporin / carbapenem by fused ring."""
+    ri = mol.GetRingInfo()
+    bl_ring = None
+    for ring in ri.AtomRings():
+        if len(ring) == 4:
+            syms = {mol.GetAtomWithIdx(i).GetSymbol() for i in ring}
+            if "N" in syms:
+                bl_ring = set(ring)
+                break
+    if not bl_ring:
+        return None
+    for ring in ri.AtomRings():
+        if len(ring) == 4:
+            continue
+        if len(bl_ring & set(ring)) >= 2:
+            syms = {mol.GetAtomWithIdx(i).GetSymbol() for i in ring}
+            if "S" in syms and len(ring) == 5:
+                return "Penicillins"
+            if "S" in syms and len(ring) == 6:
+                return "Cephalosporins"
+            if "S" not in syms and len(ring) == 5:
+                return "Carbapenems"
+    return None
 
 
 def _rank_candidates(candidates: list[Molecule], target: str) -> list[Molecule]:

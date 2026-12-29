@@ -4,3 +4,4 @@ requests
 openpyxl
 chembl-webresource-client
 biopython
+rdkit-pypi
