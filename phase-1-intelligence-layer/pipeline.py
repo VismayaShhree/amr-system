@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .config import DEFAULT_RESISTANCE_THRESHOLD, DEFAULT_TOP_N, REPORT_DIR
+from .config import DEFAULT_RESISTANCE_THRESHOLD, DEFAULT_TOP_N, DEFAULT_MIN_ISOLATES, REPORT_DIR
 from .store import init_db, upsert_molecules, upsert_resistance, get_stats
 from .ingest.dramp import DrampIngestor
 from .ingest.dbaasp import DbaaspIngestor
@@ -52,12 +52,14 @@ def run_ingest(force: bool = False):
 def run_match(min_pct: float = DEFAULT_RESISTANCE_THRESHOLD, top_n: int = DEFAULT_TOP_N):
     """Run matching engine on stored data."""
     conn = init_db()
-    results = match_all_alerts(conn, min_pct, top_n)
+    results = match_all_alerts(conn, min_pct, DEFAULT_MIN_ISOLATES, top_n)
     conn.close()
     print(f"[pipeline] {len(results)} pathogen matches found")
     for r in results:
-        print(f"  {r.resistance.pathogen}: {len(r.candidates)} candidates "
-              f"({r.resistance.percent_resistant:.1f}% resistant)")
+        top_pct = max(a.weighted_pct for a in r.alerts)
+        print(f"  {r.pathogen}: {len(r.peptides)} peptides, "
+              f"{len(r.small_molecules)} small molecules "
+              f"(top resistance {top_pct:.1f}%)")
     return results
 
 
@@ -69,7 +71,7 @@ def run_report(
 ):
     """Generate alert report from matches."""
     conn = init_db()
-    results = match_all_alerts(conn, min_pct, top_n)
+    results = match_all_alerts(conn, min_pct, DEFAULT_MIN_ISOLATES, top_n)
     conn.close()
     if not results:
         print("[pipeline] no matches found, nothing to report")

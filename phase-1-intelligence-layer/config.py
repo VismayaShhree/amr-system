@@ -72,3 +72,77 @@ def normalize_organism(name: str) -> str:
 
 DEFAULT_RESISTANCE_THRESHOLD = 50.0  # percent
 DEFAULT_TOP_N = 20
+DEFAULT_MIN_ISOLATES = 100
+
+ANTIBIOTIC_DRUG_CLASS: dict[str, str] = {
+    "Imipenem": "Carbapenems",
+    "Meropenem": "Carbapenems",
+    "Doripenem": "Carbapenems",
+    "Ertapenem": "Carbapenems",
+    "Cefotaxime": "Cephalosporins",
+    "Ceftriaxone": "Cephalosporins",
+    "Ceftazidime": "Cephalosporins",
+    "Cefepime": "Cephalosporins",
+    "Cefixime": "Cephalosporins",
+    "Cefoxitin": "Cephalosporins",
+    "Ciprofloxacin": "Fluoroquinolones",
+    "Levofloxacin": "Fluoroquinolones",
+    "Gentamicin": "Aminoglycosides",
+    "Amikacin": "Aminoglycosides",
+    "Ampicillin": "Penicillins",
+    "Meticillin": "Penicillins",
+    "Oxacillin": "Penicillins",
+    "Benzylpenicillin": "Penicillins",
+    "Azithromycin": "Macrolides",
+    "Tigecycline": "Glycylcyclines",
+    "Minocycline": "Tetracyclines",
+    "Colistin": "Polymyxins",
+    "Tinidazole": "Nitroimidazoles",
+    "Trimethoprim/sulfamethoxazole": "Sulfonamides",
+    "Spectinomycin": "Aminocyclitols",
+}
+
+# Broader membership: all common antibiotics per drug class (for exclusion)
+DRUG_CLASS_MEMBERS: dict[str, list[str]] = {
+    "Carbapenems": [
+        "imipenem", "meropenem", "doripenem", "ertapenem", "panipenem",
+        "biapenem", "faropenem", "tebipenem",
+    ],
+    "Cephalosporins": [
+        "cefotaxime", "ceftriaxone", "ceftazidime", "cefepime", "cefixime",
+        "cefoxitin", "cephalexin", "cefazolin", "cefuroxime", "cefaclor",
+        "cefpodoxime", "cefdinir", "ceftaroline", "cefiderocol", "ceftolozane",
+    ],
+    "Fluoroquinolones": [
+        "ciprofloxacin", "levofloxacin", "moxifloxacin", "gatifloxacin",
+        "ofloxacin", "norfloxacin", "enoxacin", "sparfloxacin", "delafloxacin",
+    ],
+    "Aminoglycosides": [
+        "gentamicin", "amikacin", "tobramycin", "streptomycin", "kanamycin",
+        "neomycin", "netilmicin", "paromomycin", "plazomicin",
+    ],
+    "Penicillins": [
+        "ampicillin", "meticillin", "oxacillin", "benzylpenicillin",
+        "amoxicillin", "piperacillin", "nafcillin", "dicloxacillin",
+        "flucloxacillin", "cloxacillin", "penicillin",
+    ],
+    "Macrolides": [
+        "azithromycin", "erythromycin", "clarithromycin", "telithromycin",
+        "spiramycin", "fidaxomicin",
+    ],
+    "Glycylcyclines": ["tigecycline"],
+    "Tetracyclines": [
+        "minocycline", "tetracycline", "doxycycline", "demeclocycline",
+        "eravacycline", "omadacycline", "sarecycline",
+    ],
+    "Polymyxins": ["colistin", "polymyxin"],
+    "Nitroimidazoles": ["tinidazole", "metronidazole", "secnidazole"],
+    "Sulfonamides": [
+        "trimethoprim", "sulfamethoxazole", "sulfadiazine", "sulfisoxazole",
+    ],
+    "Aminocyclitols": ["spectinomycin"],
+}
+
+_CLASS_ANTIBIOTICS: dict[str, set[str]] = {
+    cls: set(members) for cls, members in DRUG_CLASS_MEMBERS.items()
+}

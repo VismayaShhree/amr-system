@@ -77,9 +77,23 @@ class ChemblIngestor(BaseIngestor):
     def normalize(self, records: list[dict]) -> list[Molecule]:
         now = datetime.now().isoformat()
         by_mol: dict[str, dict] = {}
+        rejected = {"no_id": 0, "bad_units": 0, "bad_value": 0}
         for rec in records:
             mid = rec.get("molecule_chembl_id", "")
             if not mid:
+                rejected["no_id"] += 1
+                continue
+            units = rec.get("standard_units", "")
+            if units != "ug.mL-1":
+                rejected["bad_units"] += 1
+                continue
+            try:
+                val = float(rec.get("standard_value", 0))
+            except (ValueError, TypeError):
+                rejected["bad_value"] += 1
+                continue
+            if val <= 0:
+                rejected["bad_value"] += 1
                 continue
             if mid not in by_mol:
                 by_mol[mid] = {
@@ -90,28 +104,62 @@ class ChemblIngestor(BaseIngestor):
             org = rec.get("target_organism") or rec.get("_pathogen", "")
             if org:
                 by_mol[mid]["targets"].append(org)
-            val = rec.get("standard_value")
-            if val:
-                by_mol[mid]["activities"].append({
-                    "organism": org,
-                    "mic_value": str(val),
-                    "mic_unit": rec.get("standard_units", "nM"),
-                    "assay_type": "MIC",
-                })
+            by_mol[mid]["activities"].append({
+                "organism": org,
+                "mic_value": str(val),
+                "mic_unit": "ug/mL",
+                "assay_type": "MIC",
+            })
+
+        total_rejected = sum(rejected.values())
+        print(f"[chembl] rejected {total_rejected}/{len(records)} raw records: "
+              f"{rejected['bad_units']} wrong units, {rejected['bad_value']} MIC<=0 or unparseable, "
+              f"{rejected['no_id']} no molecule ID")
+
+        mol_ids = list(by_mol.keys())
+        mol_meta = self._fetch_molecule_metadata(mol_ids)
 
         molecules = []
         for mid, data in by_mol.items():
+            meta = mol_meta.get(mid, {})
+            name = meta.get("pref_name") or mid
             mol = Molecule(
                 id=f"chembl_{mid}",
-                name=mid,
+                name=name,
                 source="chembl",
                 source_id=mid,
                 mol_type="small_molecule",
                 smiles=data["smiles"],
                 target_organisms=list(set(data["targets"])),
                 activity_data=data["activities"],
+                max_phase=meta.get("max_phase"),
                 source_url=f"https://www.ebi.ac.uk/chembl/compound_report_card/{mid}/",
                 fetched_at=now,
             )
             molecules.append(mol)
         return molecules
+
+    def _fetch_molecule_metadata(self, mol_ids: list[str]) -> dict[str, dict]:
+        """Batch-fetch max_phase and pref_name for ChEMBL molecules."""
+        from chembl_webresource_client.new_client import new_client
+        molecule_client = new_client.molecule
+        result = {}
+        batch_size = 50
+        for i in range(0, len(mol_ids), batch_size):
+            batch = mol_ids[i : i + batch_size]
+            print(f"[chembl] fetching molecule metadata {i+1}-{min(i+batch_size, len(mol_ids))}/{len(mol_ids)}")
+            try:
+                mols = molecule_client.filter(
+                    molecule_chembl_id__in=",".join(batch)
+                ).only(["molecule_chembl_id", "max_phase", "pref_name"])
+                for m in mols:
+                    mid = m.get("molecule_chembl_id")
+                    if mid:
+                        result[mid] = {
+                            "max_phase": m.get("max_phase"),
+                            "pref_name": m.get("pref_name"),
+                        }
+            except Exception as e:
+                print(f"[chembl] metadata batch error: {e}")
+                continue
+        return result

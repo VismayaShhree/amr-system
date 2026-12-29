@@ -6,8 +6,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .config import DB_PATH, DATA_DIR
-from .schema import Molecule, ResistanceRecord
+from .config import DB_PATH, DATA_DIR, ANTIBIOTIC_DRUG_CLASS
+from .schema import Molecule, ResistanceRecord, AggregatedResistance
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS molecules (
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS molecules (
     target_organisms TEXT,
     activity_data TEXT,
     length INTEGER,
+    max_phase INTEGER,
     source_url TEXT,
     fetched_at TEXT
 );
@@ -50,6 +51,11 @@ def init_db(db_path: Path = DB_PATH) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    # migrate: add max_phase if missing
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(molecules)").fetchall()]
+    if "max_phase" not in cols:
+        conn.execute("ALTER TABLE molecules ADD COLUMN max_phase INTEGER")
+        conn.commit()
     return conn
 
 
@@ -57,9 +63,9 @@ def upsert_molecules(conn: sqlite3.Connection, molecules: list[Molecule]) -> int
     sql = """
         INSERT OR REPLACE INTO molecules
         (id, name, source, source_id, sequence, smiles, mol_type,
-         target_organisms, activity_data, length, source_url, fetched_at)
+         target_organisms, activity_data, length, max_phase, source_url, fetched_at)
         VALUES (:id, :name, :source, :source_id, :sequence, :smiles, :mol_type,
-                :target_organisms, :activity_data, :length, :source_url, :fetched_at)
+                :target_organisms, :activity_data, :length, :max_phase, :source_url, :fetched_at)
     """
     rows = [m.to_db_row() for m in molecules]
     conn.executemany(sql, rows)
@@ -99,6 +105,57 @@ def get_resistance_alerts(
     return [_row_to_resistance(r) for r in cur.fetchall()]
 
 
+def get_aggregated_alerts(
+    conn: sqlite3.Connection,
+    min_pct: float = 50.0,
+    min_isolates: int = 100,
+) -> list[AggregatedResistance]:
+    """Aggregate resistance per (pathogen, antibiotic) across countries, most recent 3 years."""
+    max_year = conn.execute("SELECT MAX(year) FROM resistance").fetchone()[0]
+    if not max_year:
+        return []
+    min_year = max_year - 2
+
+    cur = conn.execute("""
+        SELECT
+            pathogen,
+            antibiotic,
+            SUM(resistant_count) as total_resistant,
+            SUM(total_isolates) as total_isolates,
+            COUNT(DISTINCT country) as country_count,
+            MIN(year) as min_year,
+            MAX(year) as max_year,
+            GROUP_CONCAT(DISTINCT country) as countries
+        FROM resistance
+        WHERE total_isolates >= ?
+          AND year >= ?
+        GROUP BY pathogen, antibiotic
+        HAVING total_isolates > 0
+        ORDER BY (CAST(total_resistant AS REAL) / total_isolates) DESC
+    """, (min_isolates, min_year))
+
+    results = []
+    for row in cur.fetchall():
+        total = row["total_isolates"]
+        resistant = row["total_resistant"]
+        pct = (resistant / total) * 100.0 if total > 0 else 0
+        if pct < min_pct:
+            continue
+        ab = row["antibiotic"]
+        countries = row["countries"].split(",") if row["countries"] else []
+        results.append(AggregatedResistance(
+            pathogen=row["pathogen"],
+            antibiotic=ab,
+            drug_class=ANTIBIOTIC_DRUG_CLASS.get(ab, "Other"),
+            weighted_pct=round(pct, 1),
+            total_isolates=total,
+            country_count=row["country_count"],
+            year_range=f"{row['min_year']}-{row['max_year']}",
+            top_countries=countries[:5],
+        ))
+    return results
+
+
 def get_stats(conn: sqlite3.Connection) -> dict:
     mol_count = conn.execute("SELECT COUNT(*) FROM molecules").fetchone()[0]
     res_count = conn.execute("SELECT COUNT(*) FROM resistance").fetchone()[0]
@@ -124,6 +181,7 @@ def _row_to_molecule(row: sqlite3.Row) -> Molecule:
         target_organisms=json.loads(row["target_organisms"] or "[]"),
         activity_data=json.loads(row["activity_data"] or "[]"),
         length=row["length"],
+        max_phase=row["max_phase"] if "max_phase" in row.keys() else None,
         source_url=row["source_url"],
         fetched_at=row["fetched_at"],
     )

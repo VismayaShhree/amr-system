@@ -11,6 +11,7 @@ from common.llm import ask, submit_batch, batch_results, REASON_MODEL, BULK_MODE
 
 from .config import REPORT_DIR
 from .schema import MatchResult
+from .match import get_match_type
 
 SYSTEM_PROMPT = """You are an antimicrobial resistance analyst. Given resistance surveillance
 data and candidate antimicrobial molecules, produce a concise alert report in Markdown.
@@ -122,33 +123,63 @@ def _generate_structured(matches: list[MatchResult]) -> str:
         "",
     ]
     for m in matches:
-        r = m.resistance
-        lines.append(f"## {r.pathogen}")
+        lines.append(f"## {m.pathogen}")
         lines.append("")
-        lines.append(f"- **Resistance**: {r.percent_resistant:.1f}% "
-                      f"({r.resistant_count}/{r.total_isolates} isolates)")
-        lines.append(f"- **Country**: {r.country}")
-        lines.append(f"- **Year**: {r.year}")
-        lines.append(f"- **Specimen**: {r.specimen}")
-        lines.append(f"- **Antibiotic**: {r.antibiotic}")
+
+        # Resistance summary table
+        lines.append("### Resistance profile")
         lines.append("")
-        if not m.candidates:
-            lines.append("No candidates found.")
-            lines.append("")
-            continue
-        lines.append(f"### Top candidates ({len(m.candidates)})")
+        lines.append("| Antibiotic | Drug class | Resistance | Isolates | Countries | Years |")
+        lines.append("|------------|-----------|-----------|----------|-----------|-------|")
+        excluded_classes = set()
+        for a in m.alerts:
+            excluded_classes.add(a.drug_class)
+            countries_str = ", ".join(a.top_countries[:3])
+            if a.country_count > 3:
+                countries_str += f" +{a.country_count - 3}"
+            lines.append(
+                f"| {a.antibiotic} | {a.drug_class} | {a.weighted_pct:.1f}% "
+                f"| {a.total_isolates:,} | {a.country_count} ({countries_str}) "
+                f"| {a.year_range} |"
+            )
         lines.append("")
-        lines.append("| # | Name | Source | Type | MIC | Sequence/SMILES |")
-        lines.append("|---|------|--------|------|-----|-----------------|")
-        for i, c in enumerate(m.candidates[:10], 1):
-            mic_str = ""
-            for act in c.activity_data[:1]:
-                mic_str = f"{act['mic_value']} {act.get('mic_unit', '')}"
-            struct = ""
-            if c.sequence:
-                struct = f"`{c.sequence[:30]}{'...' if len(c.sequence) > 30 else ''}`"
-            elif c.smiles:
-                struct = f"`{c.smiles[:30]}{'...' if len(c.smiles) > 30 else ''}`"
-            lines.append(f"| {i} | {c.name} | {c.source} | {c.mol_type} | {mic_str} | {struct} |")
+        lines.append(f"**Drug classes excluded from candidates**: {', '.join(sorted(excluded_classes))}")
         lines.append("")
+
+        # Peptide candidates
+        lines.append(f"### Peptide candidates ({len(m.peptides)})")
+        lines.append("")
+        if m.peptides:
+            lines.append("| # | Name | Source | Match | Sequence |")
+            lines.append("|---|------|--------|-------|----------|")
+            for i, c in enumerate(m.peptides[:10], 1):
+                seq = ""
+                if c.sequence:
+                    seq = f"`{c.sequence[:40]}{'...' if len(c.sequence) > 40 else ''}`"
+                mt = get_match_type(c, m.pathogen)
+                lines.append(f"| {i} | {c.name} | {c.source} | {mt} | {seq} |")
+        else:
+            lines.append("None found.")
+        lines.append("")
+
+        # Small molecule candidates
+        lines.append(f"### Small molecule candidates ({len(m.small_molecules)})")
+        lines.append("")
+        if m.small_molecules:
+            lines.append("| # | Name | Match | MIC (ug/mL) | SMILES | Approved |")
+            lines.append("|---|------|-------|-------------|--------|----------|")
+            for i, c in enumerate(m.small_molecules[:10], 1):
+                mic_str = ""
+                for act in c.activity_data[:1]:
+                    mic_str = act["mic_value"]
+                smiles = ""
+                if c.smiles:
+                    smiles = f"`{c.smiles[:35]}{'...' if len(c.smiles) > 35 else ''}`"
+                approved = "Yes" if c.max_phase and c.max_phase >= 4 else "No"
+                mt = get_match_type(c, m.pathogen)
+                lines.append(f"| {i} | {c.name} | {mt} | {mic_str} | {smiles} | {approved} |")
+        else:
+            lines.append("None found.")
+        lines.append("")
+
     return "\n".join(lines)
