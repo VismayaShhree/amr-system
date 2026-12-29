@@ -31,3 +31,11 @@ See `CITATION.cff`. Each tagged release is archived on Zenodo and gets its own D
 ## License
 
 MIT for code (`LICENSE`). Written documents are CC BY 4.0.
+
+## Running on the Console API
+
+Every Claude call goes through `common/llm.py`, which reads `ANTHROPIC_API_KEY` from `.env`. Usage is billed to the Console account. Set a monthly spend limit in the Console before the first large run.
+
+```bash
+pip install -r requirements.txt
+```
