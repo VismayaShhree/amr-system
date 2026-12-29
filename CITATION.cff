@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "AMR System: a connected platform linking resistance surveillance to antimicrobial peptide and small-molecule data"
+type: software
+authors:
+  - family-names: Lokesh
+    given-names: Dhanashree
+    orcid: "https://orcid.org/0000-0001-6976-6109"
+    affiliation: "The Ohio State University, College of Food, Agricultural, and Environmental Sciences"
+version: 0.1.0
+date-released: 2026-12-29
+license: MIT
+keywords:
+  - antimicrobial resistance
+  - antimicrobial peptides
+  - surveillance
+  - open science

@@ -1,0 +1,33 @@
+# AMR System
+
+A connected system for antimicrobial resistance (AMR) work. Thousands of antimicrobial peptides and small molecules have been found and stored, but no single system links them to what resistance looks like today. This repository builds that link, one phase at a time.
+
+Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University, CFAES Microscopy Core.
+
+## The five phases
+
+| # | Folder | What it builds | Status |
+|---|--------|----------------|--------|
+| 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | Not started |
+| 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | Not started |
+| 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | Not started |
+| 4 | `phase-4-resistance-clock` | Annual country-level resistance index with accountability tied to it | Not started |
+| 5 | `phase-5-living-amp-pipeline` | Continuous screening of every published AMP against current resistance profiles | Not started |
+
+The phases stay in this order and none is dropped. We work on one at a time.
+
+## Setup
+
+```bash
+cp .env.example .env     # add your Anthropic Console API key
+```
+
+Never commit `.env`. It is in `.gitignore`.
+
+## Citing
+
+See `CITATION.cff`. Each tagged release is archived on Zenodo and gets its own DOI.
+
+## License
+
+MIT for code (`LICENSE`). Written documents are CC BY 4.0.
