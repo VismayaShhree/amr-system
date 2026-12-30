@@ -12,69 +12,68 @@ from ..config import PRIORITY_PATHOGENS
 from ..schema import Molecule
 from .base import BaseIngestor
 
+# Markers matched with word boundaries (\b) where possible.
+# Phrases with internal spaces use boundary on outer edges only.
+# "-" in a marker: matched literally (hyphens are non-word chars, so \b sits outside them).
 RESISTANT_MARKERS = [
-    "mrsa",
-    "vrsa",
-    "vre",
-    "esbl",
-    "kpc",
-    "ndm",
-    "oxa-48",
-    "vim",
-    "imp-",
-    "ctx-m",
-    "carbapenem-resistant",
-    "carbapenem resistant",
-    "methicillin-resistant",
-    "methicillin resistant",
-    "multidrug-resistant",
-    "multidrug resistant",
-    "multi-drug resistant",
-    "multi-drug-resistant",
-    "mdr",
-    "xdr",
-    "pan-resistant",
-    "quinolone-resistant",
-    "quinolone resistant",
-    "vancomycin-resistant",
-    "vancomycin resistant",
-    "colistin-resistant",
-    "colistin resistant",
-    "fluoroquinolone-resistant",
-    "fluoroquinolone resistant",
-    "cephalosporin-resistant",
-    "cephalosporin resistant",
-    "penicillin-resistant",
-    "penicillin resistant",
-    "drug-resistant",
-    "drug resistant",
-    "resistant strain",
-    "resistant isolate",
-    "resistant clinical",
-    "clinical resistant",
+    # whole-word acronyms and gene families
+    r"\bmrsa\b",
+    r"\bvrsa\b",
+    r"\bvre\b",
+    r"\besbl\b",
+    r"\bkpc\b",
+    r"\bndm\b",
+    r"\boxa-48\b",
+    r"\bvim\b",
+    r"\bimp-",           # IMP-1, IMP-2, etc — prefix match after boundary
+    r"\bctx-m\b",
+    r"\bmdr\b",
+    r"\bxdr\b",
+    # resistance phrases (outer word boundaries, internal spaces literal)
+    r"\bresistan",       # covers: resistant, resistance, resistants
+    r"\bcarbapenem.resistant\b",
+    r"\bmethicillin.resistant\b",
+    r"\bmultidrug.resistant\b",
+    r"\bmulti.drug.resistant\b",
+    r"\bpan.resistant\b",
+    r"\bquinolone.resistant\b",
+    r"\bvancomycin.resistant\b",
+    r"\bcolistin.resistant\b",
+    r"\bfluoroquinolone.resistant\b",
+    r"\bcephalosporin.resistant\b",
+    r"\bpenicillin.resistant\b",
+    r"\bdrug.resistant\b",
+    r"\bextended.spectrum\b",    # extended-spectrum or extended spectrum
+    r"\bbeta.lactamase\b",       # beta-lactamase or beta lactamase
+    r"\bcarbapenemase\b",
+    r"\bmultidrug\b",            # standalone (multidrug-resistant captured above too)
+    r"\btransconjugant\b",
+    r".producing\b",             # ESBL-producing, carbapenemase-producing, etc
 ]
 
 SUSCEPTIBLE_MARKERS = [
-    "susceptible",
-    "sensitive strain",
-    "sensitive isolate",
-    "drug-sensitive",
-    "drug sensitive",
-    "atcc",
-    "type strain",
-    "reference strain",
-    "wild-type",
-    "wild type",
+    r"\bsusceptible\b",
+    r"\bsensitive strain\b",
+    r"\bsensitive isolate\b",
+    r"\bdrug.sensitive\b",
+    r"\batcc\b",
+    r"\btype strain\b",
+    r"\breference strain\b",
+    r"\bwild.type\b",
 ]
+
+_RES_PATTERNS = [re.compile(m, re.IGNORECASE) for m in RESISTANT_MARKERS]
+_SUS_PATTERNS = [re.compile(m, re.IGNORECASE) for m in SUSCEPTIBLE_MARKERS]
 
 
 def classify_strain(assay_desc: str) -> str:
-    text = assay_desc.lower()
-    for marker in RESISTANT_MARKERS:
-        if marker in text:
+    if not assay_desc:
+        return "unknown"
+    for pat in _RES_PATTERNS:
+        if pat.search(assay_desc):
             return "resistant"
-    for marker in SUSCEPTIBLE_MARKERS:
-        if marker in text:
+    for pat in _SUS_PATTERNS:
+        if pat.search(assay_desc):
             return "susceptible"
     return "unknown"
 
