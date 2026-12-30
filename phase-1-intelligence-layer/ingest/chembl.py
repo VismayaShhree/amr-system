@@ -6,9 +6,77 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import re
+
 from ..config import PRIORITY_PATHOGENS
 from ..schema import Molecule
 from .base import BaseIngestor
+
+RESISTANT_MARKERS = [
+    "mrsa",
+    "vrsa",
+    "vre",
+    "esbl",
+    "kpc",
+    "ndm",
+    "oxa-48",
+    "vim",
+    "imp-",
+    "ctx-m",
+    "carbapenem-resistant",
+    "carbapenem resistant",
+    "methicillin-resistant",
+    "methicillin resistant",
+    "multidrug-resistant",
+    "multidrug resistant",
+    "multi-drug resistant",
+    "multi-drug-resistant",
+    "mdr",
+    "xdr",
+    "pan-resistant",
+    "quinolone-resistant",
+    "quinolone resistant",
+    "vancomycin-resistant",
+    "vancomycin resistant",
+    "colistin-resistant",
+    "colistin resistant",
+    "fluoroquinolone-resistant",
+    "fluoroquinolone resistant",
+    "cephalosporin-resistant",
+    "cephalosporin resistant",
+    "penicillin-resistant",
+    "penicillin resistant",
+    "drug-resistant",
+    "drug resistant",
+    "resistant strain",
+    "resistant isolate",
+    "resistant clinical",
+    "clinical resistant",
+]
+
+SUSCEPTIBLE_MARKERS = [
+    "susceptible",
+    "sensitive strain",
+    "sensitive isolate",
+    "drug-sensitive",
+    "drug sensitive",
+    "atcc",
+    "type strain",
+    "reference strain",
+    "wild-type",
+    "wild type",
+]
+
+
+def classify_strain(assay_desc: str) -> str:
+    text = assay_desc.lower()
+    for marker in RESISTANT_MARKERS:
+        if marker in text:
+            return "resistant"
+    for marker in SUSCEPTIBLE_MARKERS:
+        if marker in text:
+            return "susceptible"
+    return "unknown"
 
 
 class ChemblIngestor(BaseIngestor):
@@ -51,7 +119,7 @@ class ChemblIngestor(BaseIngestor):
                     ).only([
                         "molecule_chembl_id", "canonical_smiles",
                         "standard_value", "standard_units",
-                        "target_organism",
+                        "target_organism", "assay_description",
                     ])
                     count = 0
                     for act in activities:
@@ -104,11 +172,15 @@ class ChemblIngestor(BaseIngestor):
             org = rec.get("target_organism") or rec.get("_pathogen", "")
             if org:
                 by_mol[mid]["targets"].append(org)
+            assay_desc = rec.get("assay_description") or ""
+            strain = classify_strain(assay_desc)
             by_mol[mid]["activities"].append({
                 "organism": org,
                 "mic_value": str(val),
                 "mic_unit": "ug/mL",
                 "assay_type": "MIC",
+                "assay_description": assay_desc,
+                "strain_type": strain,
             })
 
         total_rejected = sum(rejected.values())

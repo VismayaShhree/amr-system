@@ -167,12 +167,16 @@ def _classify_betalactam(mol) -> str | None:
     return None
 
 
+_STRAIN_RANK = {"resistant": 0, "unknown": 1, "susceptible": 2}
+
+
 def _rank_candidates(candidates: list[Molecule], target: str) -> list[Molecule]:
     target_lower = target.lower()
     genus_lower = target.split()[0].lower() if " " in target else target.lower()
 
-    def score(mol: Molecule) -> tuple[int, float]:
+    def score(mol: Molecule) -> tuple[int, int, float]:
         exact = 0
+        best_strain = 2
         best_mic = float("inf")
         for org in mol.target_organisms:
             if target_lower in org.lower():
@@ -180,11 +184,13 @@ def _rank_candidates(candidates: list[Molecule], target: str) -> list[Molecule]:
         for act in mol.activity_data:
             org = act.get("organism", "").lower()
             if target_lower in org or genus_lower in org:
+                strain_rank = _STRAIN_RANK.get(act.get("strain_type", "unknown"), 1)
+                best_strain = min(best_strain, strain_rank)
                 try:
                     mic = float(act["mic_value"])
                     best_mic = min(best_mic, mic)
                 except (ValueError, KeyError):
                     pass
-        return (-exact, best_mic)
+        return (-exact, best_strain, best_mic)
 
     return sorted(candidates, key=score)

@@ -166,18 +166,20 @@ def _generate_structured(matches: list[MatchResult]) -> str:
         lines.append(f"### Small molecule candidates ({len(m.small_molecules)})")
         lines.append("")
         if m.small_molecules:
-            lines.append("| # | Name | Match | MIC (ug/mL) | SMILES | Approved |")
-            lines.append("|---|------|-------|-------------|--------|----------|")
+            lines.append("| # | Name | Match | MIC (ug/mL) | Tested on | SMILES | Approved |")
+            lines.append("|---|------|-------|-------------|-----------|--------|----------|")
             for i, c in enumerate(m.small_molecules[:10], 1):
                 mic_str = ""
+                strain = "unknown"
                 for act in c.activity_data[:1]:
                     mic_str = act["mic_value"]
+                    strain = act.get("strain_type", "unknown")
                 smiles = ""
                 if c.smiles:
                     smiles = f"`{c.smiles[:35]}{'...' if len(c.smiles) > 35 else ''}`"
                 approved = "Yes" if c.max_phase and c.max_phase >= 4 else "No"
                 mt = get_match_type(c, m.pathogen)
-                lines.append(f"| {i} | {c.name} | {mt} | {mic_str} | {smiles} | {approved} |")
+                lines.append(f"| {i} | {c.name} | {mt} | {mic_str} | {strain} | {smiles} | {approved} |")
         else:
             lines.append("None found.")
         lines.append("")
