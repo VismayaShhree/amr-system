@@ -54,51 +54,59 @@ Full 31-country table: run `python run_fair_share.py --target mid`.
 
 ## Resistance adjustment (demonstration)
 
-`run_need_adjust.py` weights each country's GDP by `(index / reference)^alpha`, where `index` is the fraction of resistant isolates over 13 pathogen+antibiotic pairs with ≥15-country GLASS coverage (2017-2020, isolates ≥100). `alpha=0` is identical to the plain GDP split above.
+`run_need_adjust.py` weights each country's GDP by `(index / reference)^alpha`. The index is the simple average of per-pathogen resistance rates (each pathogen's pooled resistant/total over 12 qualifying pathogen+antibiotic pairs with ≥15-country GLASS coverage, 2017-2020, isolates ≥100). Using a per-pathogen average rather than a single global ratio prevents E. coli (many isolates, many antibiotics) from dominating the index. `alpha=0` is identical to the plain GDP split above.
+
+Three changes from the previous prototype:
+
+1. **(Escherichia coli, Tinidazole) removed** from qualifying pairs (12 pairs remain, down from 13).
+2. **Index computed as simple average of per-pathogen rates** rather than one pooled ratio; E. coli counts as one pathogen alongside Klebsiella pneumoniae and Staphylococcus aureus.
+3. **Minimum-sample rule**: countries with fewer than 5,000 total isolates over the qualifying pairs are treated as imputed. CYP, LUX, and LVA dropped out under this rule.
+4. **Imputed-country invariant**: imputed countries pay exactly their alpha=0 amount at every alpha; only indexed countries shift relative to each other, while their combined payment stays fixed at their combined alpha=0 total.
 
 Mid target ($363M/yr), all 31 countries, sorted by α=0.5 payment:
 
 ```
 Code       Index    α=0 ($M)   α=0.25 ($M)   α=0.5 ($M)    Δ(0→0.5)
 -------------------------------------------------------------------
-USA      imputed      177.69        178.50       178.77  +     1.09
-GBR       0.2056       23.15         24.45        25.74  +     2.59
-JPN       0.1644       25.61         25.58        25.47      -0.14
-DEU       0.1233       29.56         27.47        25.45      -4.10
-ITA       0.3110       14.78         17.31        20.21  +     5.43
-FRA       0.1286       19.52         18.33        17.17      -2.35
-CAN      imputed       13.40         13.47        13.49  +     0.08
-ESP      imputed       11.03         11.08        11.10  +     0.07
-POL       0.1998        6.01          6.30         6.59  +     0.58
-NLD       0.0818        7.64          6.41         5.36      -2.28
-BEL      imputed        4.19          4.21         4.22  +     0.03
-IRL       0.1734        3.93          3.98         4.01  +     0.08
-SWE       0.1087        3.91          3.52         3.16      -0.75
-AUT       0.1134        3.38          3.08         2.79      -0.59
-DNK      imputed        2.72          2.73         2.74  +     0.02
-CZE       0.2067        2.26          2.39         2.52  +     0.26
-ROU      imputed        2.49          2.50         2.51  +     0.02
-PRT      imputed        2.01          2.02         2.03  +     0.01
-GRC       0.2179        1.62          1.74         1.86  +     0.23
-HUN      imputed        1.42          1.43         1.43  +     0.01
-FIN       0.0805        1.84          1.54         1.28      -0.56
-SVK      imputed        0.89          0.90         0.90  +     0.01
+USA      imputed      177.69        177.69       177.69  +     0.00
+JPN       0.1978       25.61         27.27        28.60  +     2.99
+DEU       0.0938       29.56         26.12        22.73      -6.83
+ITA       0.3667       14.78         18.37        22.47  +     7.69
+GBR       0.1313       23.15         22.25        21.06      -2.09
+FRA       0.1684       19.52         19.96        20.11  +     0.59
+CAN      imputed       13.40         13.40        13.40  +     0.00
+ESP      imputed       11.03         11.03        11.03  +     0.00
+POL       0.2547        6.01          6.82         7.62  +     1.61
+NLD       0.0644        7.64          6.14         4.87      -2.77
+BEL      imputed        4.19          4.19         4.19  +     0.00
+IRL       0.1591        3.93          3.96         3.94  +     0.01
+CZE       0.2480        2.26          2.54         2.82  +     0.57
+DNK      imputed        2.72          2.72         2.72      -0.00
+AUT       0.0978        3.38          3.02         2.66      -0.73
+SWE       0.0665        3.91          3.17         2.53      -1.38
+ROU      imputed        2.49          2.49         2.49  +     0.00
+GRC       0.3446        1.62          1.98         2.39  +     0.77
+PRT      imputed        2.01          2.01         2.01  +     0.00
+HUN      imputed        1.42          1.42         1.42  +     0.00
+FIN       0.0532        1.84          1.41         1.06      -0.77
+SVK      imputed        0.89          0.89         0.89  +     0.00
+HRV       0.2849        0.61          0.72         0.82  +     0.21
 BGR      imputed        0.76          0.76         0.76  +     0.00
-HRV       0.2044        0.61          0.65         0.68  +     0.07
-LTU       0.2109        0.56          0.59         0.63  +     0.07
-LUX       0.1538        0.58          0.57         0.56      -0.02
-SVN      imputed        0.46          0.47         0.47  +     0.00
-CYP       0.3874        0.25          0.31         0.38  +     0.13
-LVA       0.1944        0.28          0.30         0.31  +     0.02
+LTU       0.2401        0.56          0.62         0.68  +     0.13
+LUX      imputed        0.58          0.58         0.58      -0.00
+SVN      imputed        0.46          0.46         0.46  +     0.00
+LVA      imputed        0.28          0.28         0.28  +     0.00
 EST      imputed        0.27          0.27         0.27  +     0.00
-MLT       0.1451        0.16          0.16         0.15      -0.01
+CYP      imputed        0.25          0.25         0.25  +     0.00
+MLT       0.1935        0.16          0.17         0.18  +     0.02
 -------------------------------------------------------------------
 TOTAL                 363.00        363.00       363.00
 ```
 
 Limitations of this adjustment:
 
-- 12 of 31 countries (about 60% of group GDP) have no GLASS data and are imputed at the reference index.
+- 15 of 31 countries (about 60% of group GDP) have no index and are imputed at their plain GDP share.
+- CYP, LUX, and LVA are imputed because they have fewer than 5,000 isolates over the qualifying pairs, not because they lack GLASS data entirely.
 - GLASS data is 2017-2020 and a third-party copy stored in `phase-1-intelligence-layer/data/amr.db`; it has not been validated against the primary WHO source.
-- The index depends on the pair set chosen (here: pathogen+antibiotic pairs with ≥15-country coverage); a different threshold shifts every country's index.
+- The index depends on the pair set chosen (here: pathogen+antibiotic pairs with ≥15-country coverage, excluding E. coli/Tinidazole); a different threshold or exclusion list shifts every country's index.
 - The choice of alpha is a policy decision, not a result; this tool shows scenarios only.

@@ -45,3 +45,26 @@ def test_index_zero_raises():
     bad_index = {"USA": 0.0, "DEU": 0.15}
     with pytest.raises(ValueError, match="index"):
         adjusted_split(TARGET, GDP, bad_index, alpha=0.5)
+
+
+def test_imputed_payment_unchanged_at_all_alphas():
+    # CYP is imputed; it must pay exactly its alpha=0 amount at every alpha.
+    alpha0 = adjusted_split(TARGET, GDP, INDEX, alpha=0)
+    for alpha in [0.25, 0.5, 1.0]:
+        result = adjusted_split(TARGET, GDP, INDEX, alpha=alpha)
+        assert abs(result["CYP"] - alpha0["CYP"]) < 1e-9, (
+            f"alpha={alpha}: CYP={result['CYP']:.9f} != alpha0={alpha0['CYP']:.9f}"
+        )
+
+
+def test_indexed_combined_payment_unchanged():
+    # Combined payment of indexed countries (USA, DEU, FRA) must equal their
+    # combined alpha=0 payment at every alpha.
+    alpha0 = adjusted_split(TARGET, GDP, INDEX, alpha=0)
+    indexed_alpha0 = sum(alpha0[c] for c in INDEX if c in GDP)
+    for alpha in [0.25, 0.5, 1.0]:
+        result = adjusted_split(TARGET, GDP, INDEX, alpha=alpha)
+        indexed_total = sum(result[c] for c in INDEX if c in GDP)
+        assert abs(indexed_total - indexed_alpha0) < 1e-9, (
+            f"alpha={alpha}: indexed total={indexed_total:.9f} != alpha0={indexed_alpha0:.9f}"
+        )
