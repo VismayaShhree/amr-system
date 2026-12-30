@@ -8,11 +8,13 @@ Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University
 
 | # | Folder | What it builds | Status |
 |---|--------|----------------|--------|
-| 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | Phase 1 status: prototype v0.1.0 |
-| 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | Not started |
+| 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | Prototype v0.1.0, published (DOI 10.5281/zenodo.25797577) |
+| 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | [Prototype: GDP-proportional fair share for G7+EU27, plus a resistance-adjustment demonstration (16 of 31 countries have data)](phase-2-economic-model/README.md) |
 | 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | Not started |
 | 4 | `phase-4-resistance-clock` | Annual country-level resistance index with accountability tied to it | Not started |
 | 5 | `phase-5-living-amp-pipeline` | Continuous screening of every published AMP against current resistance profiles | Not started |
+
+All outputs are shortlists and scenarios for expert review, not clinical or policy recommendations.
 
 The phases stay in this order and none is dropped. We work on one at a time.
 
