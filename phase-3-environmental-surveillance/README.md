@@ -1,7 +1,11 @@
 # Phase 3: Environmental Surveillance
 
-Join hospital, soil, water, food and livestock resistance data into one map that feeds Phase 1.
+## Purpose
 
-Outputs: data schema, ingestion scripts, map.
+Join resistance data from multiple surveillance streams — clinical, animal, food, and environmental — into a unified dataset that feeds the Phase 1 risk model. Sources span whole-genome sequencing isolate metadata (NCBI Pathogen Detection), phenotypic AST data (NARMS, EFSA/ECDC), and metagenomic resistance-gene abundance (Munk et al. global sewage study).
 
-Status: not started
+See [SOURCES.md](SOURCES.md) for exact download URLs, file sizes, and coverage details for each dataset.
+
+## Status
+
+Planning; first slice = Salmonella and E. coli, human versus animal and food
