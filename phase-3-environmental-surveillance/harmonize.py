@@ -1,16 +1,34 @@
 """
 Harmonize EFSA/ECDC EU Summary Report on AMR 2023-2024 Salmonella annexes.
 
-Inputs:  data/raw/Annex_A1_Salmonella_humans.xlsx
-         data/raw/Annex_A2_Salmonella_animals.xlsm
+NOTE — Annex A.3 (Salmonella in food) is PDF only on both Zenodo
+(zenodo.org/records/17950222) and the ECDC publication page. No
+machine-readable food data exists; source_type "food" is not produced.
+
+Inputs:  data/raw/Annex_A1_Salmonella_humans.xlsx  (humans, 2024)
+         data/raw/Annex_A2_Salmonella_animals.xlsm  (food-producing animals, 2023)
 Output:  data/salmonella_harmonized.csv
 
-Columns: source_type, host_or_matrix, country, year, pathogen, antibiotic,
-         n_tested, n_resistant, percent_resistant, source_file, sheet,
-         antibiotic_std
+Columns:
+  source_type        human | animal
+  host_or_matrix     human | pigs | cattle | broilers | laying hens | turkeys
+  country            as reported; aggregate rows (Total*, Median*) also present
+  year               from title row (A.1) or TOC description (A.2)
+  pathogen           full name, e.g. "Salmonella spp.", "S. Enteritidis"
+  serovar            short label: "spp." (overall) or "S. Enteritidis" etc.
+  is_overall         True only for the Salmonella spp. overall sheets
+  antibiotic         original wording from workbook (unchanged)
+  antibiotic_std     standardized lowercase name; footnote markers stripped
+  n_tested           number of isolates tested
+  n_resistant        computed: round(n_tested * percent_resistant / 100)
+  percent_resistant  as reported in workbook
+  level              "country" or "aggregate" (Total*/Median* rows)
+  low_n              True when n_tested < 30
+  source_file        filename
+  sheet              sheet name within workbook
 
-n_resistant is computed: round(n_tested * percent_resistant / 100).
-Rows with '-' (not reported) or 'NA' (n < 10) are dropped.
+Rows with '-' (not reported) or 'NA' (n < 10, non-numeric percent) are dropped.
+n_resistant is derived from percent_resistant; it is not read from the workbook.
 """
 
 import os
@@ -21,28 +39,30 @@ import pandas as pd
 RAW_DIR = "data/raw"
 OUT_CSV = "data/salmonella_harmonized.csv"
 
-# A.1 full antibiotic names → standardized
+# ── Antibiotic standardization ────────────────────────────────────────────────
+# A.1 uses full drug names; footnote marker "(a)" in "Ciprofloxacin/ pefloxacin(a)"
+# is stripped. A.2 uses 3-letter column stems (from "GEN (%)") → same std names.
+
 A1_STD = {
-    "Gentamicin": "gentamicin",
-    "Chloramphenicol": "chloramphenicol",
-    "Ampicillin": "ampicillin",
-    "Cefotaxime": "cefotaxime",
-    "Ceftazidime": "ceftazidime",
-    "Meropenem": "meropenem",
-    "Tigecycline": "tigecycline",
-    "Nalidixic acid": "nalidixic acid",
-    "Ciprofloxacin/ pefloxacin(a)": "ciprofloxacin",
-    "Azithromycin": "azithromycin",
-    "Colistin": "colistin",
-    "Sulfamethoxazole": "sulfamethoxazole",
-    "Trimethoprim": "trimethoprim",
-    "Co-trimoxazole": "co-trimoxazole",
-    "Tetracycline": "tetracycline",
-    # "Combined  CIP+CTX" is a co-resistance metric, not a single drug: omitted
+    "Gentamicin":                   "gentamicin",
+    "Chloramphenicol":              "chloramphenicol",
+    "Ampicillin":                   "ampicillin",
+    "Cefotaxime":                   "cefotaxime",
+    "Ceftazidime":                  "ceftazidime",
+    "Meropenem":                    "meropenem",
+    "Tigecycline":                  "tigecycline",
+    "Nalidixic acid":               "nalidixic acid",
+    "Ciprofloxacin/ pefloxacin(a)": "ciprofloxacin",  # (a) = footnote marker
+    "Azithromycin":                 "azithromycin",
+    "Colistin":                     "colistin",
+    "Sulfamethoxazole":             "sulfamethoxazole",
+    "Trimethoprim":                 "trimethoprim",
+    "Co-trimoxazole":               "co-trimoxazole",
+    "Tetracycline":                 "tetracycline",
+    # "Combined  CIP+CTX" → excluded: co-resistance metric, not a single drug
 }
 
-# A.2 abbreviated column stems (without " (%)") → standardized
-# AMK = Amikacin: standard clinical abbreviation; only second aminoglycoside in this panel
+# AMK = amikacin: standard 3-letter abbreviation; only second aminoglycoside here
 A2_STD = {
     "GEN": "gentamicin",
     "AMK": "amikacin",
@@ -59,39 +79,44 @@ A2_STD = {
     "SMX": "sulfamethoxazole",
     "TMP": "trimethoprim",
     "TET": "tetracycline",
-    # CS = complete susceptibility, MDR = multidrug resistance: composite metrics, omitted
+    # "CS"  → excluded: complete susceptibility composite
+    # "MDR" → excluded: multidrug resistance composite
 }
 
-# A.1 sheet name → pathogen label
+# ── Sheet / host / serovar mappings ───────────────────────────────────────────
+
 A1_SHEET_PATHOGEN = {
-    "Hum Salm spp.": "Salmonella spp.",
-    "Hum S. Enter": "S. Enteritidis",
-    "Hum S. Typhim": "S. Typhimurium",
+    "Hum Salm spp.":      "Salmonella spp.",
+    "Hum S. Enter":       "S. Enteritidis",
+    "Hum S. Typhim":      "S. Typhimurium",
     "Hum mono S. Typhim": "monophasic S. Typhimurium 1,4,[5],12:i:-",
-    "Hum S. Infan": "S. Infantis",
-    "Hum S. Kenty": "S. Kentucky",
-    "Hum S. Derby": "S. Derby",
+    "Hum S. Infan":       "S. Infantis",
+    "Hum S. Kenty":       "S. Kentucky",
+    "Hum S. Derby":       "S. Derby",
 }
 
-# A.2 host prefixes (longest first to avoid 'Laying' matching before 'Laying hens')
+# Longest prefixes first to prevent "Laying" matching before "Laying hens"
 A2_HOSTS = [
     ("Laying hens", "laying hens"),
-    ("Broilers", "broilers"),
-    ("Cattle", "cattle"),
-    ("Turkeys", "turkeys"),
-    ("Pigs", "pigs"),
+    ("Broilers",    "broilers"),
+    ("Cattle",      "cattle"),
+    ("Turkeys",     "turkeys"),
+    ("Pigs",        "pigs"),
 ]
 
-# A.2 pathogen suffix → label
 A2_SUFFIX_PATHOGEN = {
     "Salmonella spp.": "Salmonella spp.",
-    "S. Derby": "S. Derby",
-    "S. Typhimurium": "S. Typhimurium",
-    "S. monophasic": "monophasic S. Typhimurium 1,4,[5],12:i:-",
-    "S. Infantis": "S. Infantis",
-    "S. Kentucky": "S. Kentucky",
-    "S. Enteritidis": "S. Enteritidis",
+    "S. Derby":        "S. Derby",
+    "S. Typhimurium":  "S. Typhimurium",
+    "S. monophasic":   "monophasic S. Typhimurium 1,4,[5],12:i:-",
+    "S. Infantis":     "S. Infantis",
+    "S. Kentucky":     "S. Kentucky",
+    "S. Enteritidis":  "S. Enteritidis",
 }
+
+
+def serovar_from_pathogen(pathogen):
+    return "spp." if pathogen == "Salmonella spp." else pathogen
 
 
 def clean_country(raw):
@@ -113,14 +138,15 @@ def parse_a1(wb, fname):
         m = re.search(r"\b(20\d{2})\b", title)
         year = int(m.group(1)) if m else None
 
-        # Row 1: antibiotic names at every other column starting from 1
-        abx_row = data[1]
-        abx_cols = {}  # col_index_of_N -> (antibiotic_original, antibiotic_std)
-        for ci, val in enumerate(abx_row):
+        # Row 1: antibiotic names (every other column starting at 1)
+        abx_cols = {}  # col_index_of_N → (antibiotic_original, antibiotic_std)
+        for ci, val in enumerate(data[1]):
             if val in A1_STD:
                 abx_cols[ci] = (val, A1_STD[val])
 
-        # Row 2: Country / N / % Res headers (structural, not read)
+        serovar = serovar_from_pathogen(pathogen)
+
+        # Row 2: Country / N / % Res headers (structural)
         # Rows 3+: data
         for row in data[3:]:
             country_raw = row[0]
@@ -137,76 +163,71 @@ def parse_a1(wb, fname):
                     continue
                 n_tested = int(n_val)
                 pct_res = float(pct_val)
-                n_resistant = round(n_tested * pct_res / 100)
                 rows.append({
-                    "source_type": "human",
-                    "host_or_matrix": "human",
-                    "country": country,
-                    "year": year,
-                    "pathogen": pathogen,
-                    "antibiotic": abx_orig,
-                    "n_tested": n_tested,
-                    "n_resistant": n_resistant,
+                    "source_type":       "human",
+                    "host_or_matrix":    "human",
+                    "country":           country,
+                    "year":              year,
+                    "pathogen":          pathogen,
+                    "serovar":           serovar,
+                    "antibiotic":        abx_orig,
+                    "antibiotic_std":    abx_std,
+                    "n_tested":          n_tested,
+                    "n_resistant":       round(n_tested * pct_res / 100),
                     "percent_resistant": pct_res,
-                    "source_file": fname,
-                    "sheet": sname,
-                    "antibiotic_std": abx_std,
+                    "source_file":       fname,
+                    "sheet":             sname,
                 })
     return rows
 
 
 def parse_a2(wb, fname):
-    # Read TOC to map sheet name -> year
+    # Read TOC to map sheet name → year
     toc_ws = wb["Table of Contents"]
-    toc_data = list(toc_ws.iter_rows(values_only=True))
     sheet_year = {}
-    for row in toc_data[1:]:
+    for row in toc_ws.iter_rows(values_only=True):
         if not row[1]:
             continue
-        sname = str(row[1])
-        desc = str(row[2] or "")
-        years = re.findall(r"\b(20\d{2})\b", desc)
-        sheet_year[sname] = int(years[-1]) if years else None
+        years = re.findall(r"\b(20\d{2})\b", str(row[2] or ""))
+        sheet_year[str(row[1])] = int(years[-1]) if years else None
 
     skip_prefixes = ("Table of Contents", "ESBL", "WGS")
 
     rows = []
     for sname in wb.sheetnames:
-        sname_stripped = sname.strip()
-        if any(sname_stripped.startswith(p) for p in skip_prefixes):
+        ss = sname.strip()
+        if any(ss.startswith(p) for p in skip_prefixes):
             continue
 
-        # Identify host and pathogen from sheet name
-        host = None
-        pathogen = None
+        host = pathogen = None
         for prefix, host_label in A2_HOSTS:
-            if sname_stripped.startswith(prefix):
+            if ss.startswith(prefix):
                 host = host_label
-                suffix = sname_stripped[len(prefix):].strip()
+                suffix = ss[len(prefix):].strip()
                 pathogen = A2_SUFFIX_PATHOGEN.get(suffix, suffix)
                 break
         if host is None:
             continue
 
+        serovar = serovar_from_pathogen(pathogen)
         year = sheet_year.get(sname)
         ws = wb[sname]
         data = list(ws.iter_rows(values_only=True))
         if not data:
             continue
 
-        # Row 0: headers
         headers = [str(h) if h is not None else "" for h in data[0]]
 
         n_col = None
-        abx_cols = {}  # col_index -> (antibiotic_original, antibiotic_std)
+        abx_cols = {}
         for ci, h in enumerate(headers):
             if h == "N":
                 n_col = ci
             elif h.endswith("(%)"):
-                stem = h[:-4].strip()  # "GEN (%)" -> "GEN"
+                stem = h[:-4].strip()  # "GEN (%)" → "GEN"
                 if stem in A2_STD:
                     abx_cols[ci] = (h, A2_STD[stem])
-                # CS (%), MDR (%): stems not in A2_STD -> silently skipped
+                # CS (%), MDR (%): not in A2_STD → silently skipped
 
         if n_col is None:
             continue
@@ -228,22 +249,43 @@ def parse_a2(wb, fname):
                 if not is_numeric(pct_val):
                     continue
                 pct_res = float(pct_val)
-                n_resistant = round(n_tested * pct_res / 100)
                 rows.append({
-                    "source_type": "animal",
-                    "host_or_matrix": host,
-                    "country": country,
-                    "year": year,
-                    "pathogen": pathogen,
-                    "antibiotic": abx_orig,
-                    "n_tested": n_tested,
-                    "n_resistant": n_resistant,
+                    "source_type":       "animal",
+                    "host_or_matrix":    host,
+                    "country":           country,
+                    "year":              year,
+                    "pathogen":          pathogen,
+                    "serovar":           serovar,
+                    "antibiotic":        abx_orig,
+                    "antibiotic_std":    abx_std,
+                    "n_tested":          n_tested,
+                    "n_resistant":       round(n_tested * pct_res / 100),
                     "percent_resistant": pct_res,
-                    "source_file": fname,
-                    "sheet": sname,
-                    "antibiotic_std": abx_std,
+                    "source_file":       fname,
+                    "sheet":             sname,
                 })
     return rows
+
+
+def print_abx_mapping(df):
+    mapping = (
+        df[["antibiotic", "antibiotic_std"]]
+        .drop_duplicates()
+        .sort_values(["antibiotic_std", "antibiotic"])
+        .reset_index(drop=True)
+    )
+    print("\n── Antibiotic mapping (antibiotic → antibiotic_std) ─────────────────")
+    for _, r in mapping.iterrows():
+        note = "  ← footnote marker stripped" if "(a)" in r["antibiotic"] else ""
+        print(f"  {r['antibiotic']:<45}  →  {r['antibiotic_std']}{note}")
+    print("  [excluded] Combined  CIP+CTX              →  co-resistance metric")
+    print("  [excluded] CS (%)                          →  complete susceptibility composite")
+    print("  [excluded] MDR (%)                         →  multidrug resistance composite")
+    unmapped = df[df["antibiotic_std"].isna()]["antibiotic"].unique()
+    if len(unmapped):
+        print(f"\n  UNMAPPED ({len(unmapped)}): {list(unmapped)}")
+    else:
+        print("\n  Unmapped: none")
 
 
 def main():
@@ -252,28 +294,57 @@ def main():
     wb_a1 = openpyxl.load_workbook(
         os.path.join(RAW_DIR, "Annex_A1_Salmonella_humans.xlsx"), data_only=True
     )
-    rows_a1 = parse_a1(wb_a1, "Annex_A1_Salmonella_humans.xlsx")
-
     wb_a2 = openpyxl.load_workbook(
         os.path.join(RAW_DIR, "Annex_A2_Salmonella_animals.xlsm"),
         data_only=True, keep_vba=True,
     )
-    rows_a2 = parse_a2(wb_a2, "Annex_A2_Salmonella_animals.xlsm")
 
-    df = pd.DataFrame(
-        rows_a1 + rows_a2,
-        columns=[
-            "source_type", "host_or_matrix", "country", "year", "pathogen",
-            "antibiotic", "n_tested", "n_resistant", "percent_resistant",
-            "source_file", "sheet", "antibiotic_std",
-        ],
+    rows = parse_a1(wb_a1, "Annex_A1_Salmonella_humans.xlsx")
+    rows += parse_a2(wb_a2, "Annex_A2_Salmonella_animals.xlsm")
+
+    df = pd.DataFrame(rows, columns=[
+        "source_type", "host_or_matrix", "country", "year", "pathogen",
+        "serovar", "antibiotic", "antibiotic_std", "n_tested", "n_resistant",
+        "percent_resistant", "source_file", "sheet",
+    ])
+
+    # Derived columns
+    df["is_overall"] = df["serovar"] == "spp."
+    df["level"] = df["country"].apply(
+        lambda c: "aggregate"
+        if re.match(r"^(Total|Median)\b", c, re.IGNORECASE)
+        else "country"
     )
+    df["low_n"] = df["n_tested"] < 30
+
+    df = df[[
+        "source_type", "host_or_matrix", "country", "year", "pathogen",
+        "serovar", "is_overall", "antibiotic", "antibiotic_std", "n_tested",
+        "n_resistant", "percent_resistant", "level", "low_n", "source_file", "sheet",
+    ]]
+
     df.to_csv(OUT_CSV, index=False)
-    print(f"Wrote {len(df):,} rows -> {OUT_CSV}")
-    print("\nRow counts per source_type:")
-    print(df.groupby("source_type").size().to_string())
-    print("\nCountries per source_type:")
-    for st, grp in df.groupby("source_type"):
+    print(f"Wrote {len(df):,} rows → {OUT_CSV}")
+
+    print_abx_mapping(df)
+
+    # Rows per source_type × level
+    print("\n── Rows per source_type × level ─────────────────────────────────────")
+    print(df.groupby(["source_type", "level"]).size().to_string())
+
+    # Duplicate key check
+    KEY = ["source_type", "host_or_matrix", "serovar", "country", "year", "antibiotic_std"]
+    dups = df[df.duplicated(KEY, keep=False)]
+    print(f"\n── Duplicate key check on ({', '.join(KEY)}) ──")
+    if dups.empty:
+        print("  0 duplicates ✓")
+    else:
+        print(f"  {len(dups)} duplicate rows! Examples:")
+        print(dups[KEY + ["sheet", "percent_resistant"]].head(10).to_string())
+
+    # Countries per source_type (level=country only)
+    print("\n── Countries per source_type (level=country only) ───────────────────")
+    for st, grp in df[df["level"] == "country"].groupby("source_type"):
         countries = sorted(grp["country"].unique())
         print(f"  {st} ({len(countries)}): {', '.join(countries)}")
 
