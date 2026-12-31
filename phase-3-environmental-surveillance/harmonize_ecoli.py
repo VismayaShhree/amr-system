@@ -76,6 +76,13 @@ SHEET_META = {
     "T. 8. Turkey meat BCP E. coli":("food",   "turkey meat"),
 }
 
+# The calves sheet tab is named "T. 2. Calves E. coli" but the TOC row calls it
+# "T. 2. Cattle <1y E. coli". This alias map resolves the key mismatch so the
+# TOC-stated year (2023) is found for the calves tab.
+TOC_TAB_ALIASES = {
+    "T. 2. Calves E. coli": "T. 2. Cattle <1y E. coli",
+}
+
 
 def is_numeric(v):
     return isinstance(v, (int, float))
@@ -214,7 +221,7 @@ def main():
         if meta is None:
             continue
         source_type, host_or_matrix = meta
-        year = sheet_year.get(sname_key)
+        year = sheet_year.get(sname_key) or sheet_year.get(TOC_TAB_ALIASES.get(sname_key, ""))
         rows = parse_sheet(
             wb[sname], source_type, host_or_matrix, year, SRC_FILE, sname
         )
@@ -226,6 +233,7 @@ def main():
         "n_resistant", "percent_resistant", "level", "low_n", "source_file", "sheet",
     ])
 
+    df["year"] = df["year"].astype(int)
     df.to_csv(OUT_CSV, index=False)
     print(f"Wrote {len(df):,} rows → {OUT_CSV}")
 

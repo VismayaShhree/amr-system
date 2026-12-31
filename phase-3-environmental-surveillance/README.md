@@ -64,6 +64,6 @@ No human-side E. coli annex exists in this publication. The human comparison
 
 **No human E. coli resistance data.** Zenodo 17950222 (EFSA/ECDC 2023–2024 EU
 Summary Report annexes) contains no human indicator *E. coli* resistance annex.
-The ECDC Surveillance Atlas provides human *E. coli* data interactively but does
-not offer a machine-readable bulk download for this pathogen in an equivalent
-country × antibiotic format. No substitute source has been used.
+The ECDC Surveillance Atlas provides human *E. coli* data interactively; whether
+it offers a machine-readable bulk download in an equivalent country × antibiotic
+format was not verified. No substitute source has been used.
