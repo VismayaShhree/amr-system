@@ -113,14 +113,22 @@ Zenodo). No exact matches to the EFSA drug names (ampicillin, ciprofloxacin,
 tetracycline, cefotaxime) are possible without that file; all 4,147 clusters are
 therefore unmapped.
 
-**Country overlap.** 29 of 32 EFSA/ECDC human Salmonella countries appear in the
-sewage dataset; 30 of 33 EFSA/ECDC animal E. coli countries appear. Missing from
-both: Cyprus, Romania, United Kingdom (Northern Ireland) — confirmed absent from
-the raw sewage data (0 samples with country codes CY, CYP, RO, or ROU; NI codes
-in the sewage data are Nicaragua, not Northern Ireland).
+**Country overlap** (sewage = 113 countries; computed against `level=country` rows):
 
-The sewage dataset covers 113 countries in total. Country names are normalised to
-match EFSA usage: Czech Republic → Czechia, Macedonia → Republic of North
-Macedonia, USA → United States, Ivory Coast → Cote d'Ivoire. Seven samples (6
-labelled WA = Western Australia sub-national, 1 labelled WI = unrecognised code)
-had no valid ISO 3166-1 country and were dropped (4,878 rows, not guessed).
+| EFSA stream | EFSA countries | Sewage overlap | Missing from sewage |
+|---|---|---|---|
+| Salmonella human | 29 | 27 | Cyprus, Romania |
+| Salmonella animal | 32 | 29 | Cyprus, Romania, United Kingdom (Northern Ireland) |
+| E. coli animal | 33 | 30 | Cyprus, Romania, United Kingdom (Northern Ireland) |
+| E. coli food | 16 | 14 | Romania, United Kingdom (Northern Ireland) |
+
+All missing countries are confirmed absent from the raw sewage data: 0 samples
+carry country codes CY, CYP, RO, or ROU. NI codes in the sewage data are
+Nicaragua (cities Managua, Matagalpa, Granada, Masaya, León), not Northern
+Ireland.
+
+Country names are normalised to match EFSA usage: Czech Republic → Czechia,
+Macedonia → Republic of North Macedonia, USA → United States, Ivory Coast →
+Cote d'Ivoire. Seven samples (6 labelled WA = Western Australia sub-national,
+1 labelled WI = unrecognised code) had no valid ISO 3166-1 country and were
+dropped (4,878 rows, not guessed).
