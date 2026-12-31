@@ -113,6 +113,14 @@ Zenodo). No exact matches to the EFSA drug names (ampicillin, ciprofloxacin,
 tetracycline, cefotaxime) are possible without that file; all 4,147 clusters are
 therefore unmapped.
 
-**Country overlap.** 28 of 32 EFSA/ECDC human Salmonella countries appear in the
-sewage dataset. Missing: Cyprus, Czechia, Romania, United Kingdom (Northern
-Ireland).
+**Country overlap.** 29 of 32 EFSA/ECDC human Salmonella countries appear in the
+sewage dataset; 30 of 33 EFSA/ECDC animal E. coli countries appear. Missing from
+both: Cyprus, Romania, United Kingdom (Northern Ireland) — confirmed absent from
+the raw sewage data (0 samples with country codes CY, CYP, RO, or ROU; NI codes
+in the sewage data are Nicaragua, not Northern Ireland).
+
+The sewage dataset covers 113 countries in total. Country names are normalised to
+match EFSA usage: Czech Republic → Czechia, Macedonia → Republic of North
+Macedonia, USA → United States, Ivory Coast → Cote d'Ivoire. Seven samples (6
+labelled WA = Western Australia sub-national, 1 labelled WI = unrecognised code)
+had no valid ISO 3166-1 country and were dropped (4,878 rows, not guessed).

@@ -79,9 +79,27 @@ ALPHA2_COUNTRY = {
     "GB":"United Kingdom","US":"United States","UY":"Uruguay","UZ":"Uzbekistan",
     "VN":"Vietnam","ZM":"Zambia","ZW":"Zimbabwe","ME":"Montenegro","KW":"Kuwait",
     "MG":"Madagascar","MW":"Malawi","BW":"Botswana","GN":"Guinea","TG":"Togo",
-    "NP":"Nepal","MR":"Mauritania","CM":"Cameroon","DO":"Dominican Republic",
+    "NP":"Nepal","MR":"Mauritania","DO":"Dominican Republic",
     "CU":"Cuba","JM":"Jamaica","TT":"Trinidad and Tobago","HT":"Haiti",
-    "SY":"Syria","YE":"Yemen","LY":"Libya","DZ":"Algeria","TN":"Tunisia",
+    "SY":"Syria","YE":"Yemen","LY":"Libya",
+    # Added to cover all codes found in this dataset:
+    "AE":"United Arab Emirates","BB":"Barbados","BH":"Bahrain","BZ":"Belize",
+    "CR":"Costa Rica","GL":"Greenland","IS":"Iceland","KM":"Comoros",
+    "KR":"South Korea","MD":"Moldova","MU":"Mauritius","SG":"Singapore",
+    "VI":"United States Virgin Islands","LC":"Saint Lucia","CI":"Cote d'Ivoire",
+}
+
+# Country-name normalisation: unify names that differ between SD1, ISO maps, and EFSA files.
+# Applied after all country lookups so the harmonized CSV uses consistent names.
+COUNTRY_NORM = {
+    # CZE in SD1 → EFSA uses "Czechia"; alpha-2 CZ also maps here
+    "Czech Republic":           "Czechia",
+    # MKD in SD1 → EFSA animal uses "Republic of North Macedonia"
+    "Macedonia":                "Republic of North Macedonia",
+    # SD1 uses "USA"; ISO alpha-2 US → "United States"; unify
+    "USA":                      "United States",
+    # SD1 uses "Cote d'Ivoire" for CIV; alpha-2 CI previously mapped to "Ivory Coast"
+    "Ivory Coast":              "Cote d'Ivoire",
 }
 
 
@@ -186,8 +204,22 @@ def main():
     cname_df["country"] = countries_list
     cname_df["year"]    = years_list
 
-    # Merge country/year into cc
-    cc = cc.merge(cname_df[["genepid", "country", "year"]], on="genepid", how="left")
+    # Apply name normalisation before merging
+    cname_df["country"] = cname_df["country"].map(
+        lambda x: COUNTRY_NORM.get(x, x) if x is not None else None
+    )
+
+    # Drop samples with no country (WA = Western Australia sub-national, WI = unknown;
+    # neither is a valid ISO 3166-1 alpha-2 country code and no country is in source metadata)
+    no_country = cname_df[cname_df["country"].isna()]
+    n_dropped_samples = no_country["genepid"].nunique()
+    print(f"  Samples with no country (WA/WI codes, no source country): {n_dropped_samples}")
+    print(f"  Dropping {len(no_country)} genepid entries (3 examples: "
+          f"{no_country['genepid'].unique()[:3].tolist()})")
+    cname_df = cname_df.dropna(subset=["country"])
+
+    # Merge country/year into cc (inner join drops the no-country samples)
+    cc = cc.merge(cname_df[["genepid", "country", "year"]], on="genepid", how="inner")
 
     # Add bacterial reads for ALR
     cc["bacteria_reads"] = cc["genepid"].map(bac_map)
