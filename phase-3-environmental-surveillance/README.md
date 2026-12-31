@@ -47,8 +47,9 @@ and are therefore absent from this analysis.
 **No food data.** Annex A.3 of the EFSA/ECDC report covers food isolates but is
 published as a PDF; structured data are not yet extracted.
 
-**No environmental data.** Wastewater and environmental metagenomics are planned
-but not yet integrated.
+**No environmental data (EFSA comparison).** Sewage metagenomics data are now
+harmonized (see section below) but are not in percent-resistant units and cannot
+be directly compared with EFSA/ECDC phenotypic resistance rates.
 
 ## E. coli data coverage (EFSA/ECDC 2023–2024)
 
@@ -67,3 +68,51 @@ Summary Report annexes) contains no human indicator *E. coli* resistance annex.
 The ECDC Surveillance Atlas provides human *E. coli* data interactively; whether
 it offers a machine-readable bulk download in an equivalent country × antibiotic
 format was not verified. No substitute source has been used.
+
+## Sewage metagenomics
+
+`harmonize_sewage.py` produces `data/sewage_harmonized.csv` from the Global Sewage
+Surveillance dataset (Munk et al. 2022, Nature Communications,
+DOI: 10.1038/s41467-022-34312-7; data: Zenodo 10.5281/zenodo.14652833).
+
+**What the data is.** Per-sample × per-gene-cluster antimicrobial resistance gene
+(ARG) abundance from urban sewage metagenomes. 1,147 samples, 110 countries,
+4,147 gene clusters (PanRes database), collection years 2016–2022.
+
+**Abundance columns.**
+
+- `abundance_raw` = `fragmentCountAln_adj_kb`: number of metagenomic read
+  fragments aligned to a gene cluster, divided by the gene length in kilobases.
+  This is a length-normalised read count (not percent resistant).
+
+- `abundance_alr` = log₁₀(`abundance_raw` / (bacterial reads / 10⁶)): the
+  Additive Log-Ratio (ALR) abundance relative to bacterial biomass, as computed
+  by the paper's analysis notebook
+  (`gs3_acquired_vs_FG/notebooks/Diversities_Abundances.ipynb`, cell 41):
+
+      sampleSumsMeta['fragmentCountAln_bac'] /= 1e6
+      countryALR = log10(sum_adj_kb / sum_bac_per_million)
+
+  Bacterial reads come from `kingdom_motus_pad_agg_counts.csv` (mOTU-estimated
+  bacterial reads per sample). Applied here at sample × gene-cluster granularity
+  rather than country level. Rows where bacterial reads = ∞ (4 samples) have
+  `abundance_alr = NaN`.
+
+**What it can and cannot be compared with.**
+Sewage ARG abundance measures gene presence in a community metagenome; it is not
+a percent-resistant value from a clinical or food-safety isolate collection. It
+cannot be directly compared with EFSA/ECDC percent-resistance figures from
+Salmonella or E. coli surveillance. Country-level sewage abundance correlates with
+antibiotic consumption patterns and human development index but does not translate
+to infection risk without additional modelling.
+
+**Gene cluster mapping.** `antibiotic_class_or_gene` values are PanRes gene cluster
+IDs (e.g. `pan_1`). Mapping to antibiotic class names requires
+`panres_metadata_fixed.csv` (used by the paper's notebook but not published in
+Zenodo). No exact matches to the EFSA drug names (ampicillin, ciprofloxacin,
+tetracycline, cefotaxime) are possible without that file; all 4,147 clusters are
+therefore unmapped.
+
+**Country overlap.** 28 of 32 EFSA/ECDC human Salmonella countries appear in the
+sewage dataset. Missing: Cyprus, Czechia, Romania, United Kingdom (Northern
+Ireland).
