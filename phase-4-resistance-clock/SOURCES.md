@@ -26,11 +26,25 @@ Every source listed here is **not yet read in full** for Phase 4 purposes unless
 
 ## 3. ECDC EARS-Net — Surveillance Atlas of Infectious Diseases
 
-- **What it is:** The European Centre for Disease Prevention and Control (ECDC) Surveillance Atlas, which provides human clinical isolate resistance data for EU/EEA countries through EARS-Net (European Antimicrobial Resistance Surveillance Network). Tabular export is available within the interactive tool.
-- **URL (listed in phase-3-environmental-surveillance/SOURCES.md, not independently verified by Phase 4):** `https://atlas.ecdc.europa.eu/public/index.aspx`
-- **Coverage:** Salmonella, Campylobacter, and other pathogens; EU/EEA countries; years 2000–present (ongoing).
-- **Why Phase 4 might need it:** EARS-Net covers EU countries with multi-year time series that could substantially extend the 2017–2020 window available in GLASS for EU member states.
-- **Caveats:** Interactive tool; tabular download is not a single bulk file. Data policy is ECDC terms (free, attribution). Not yet read in full.
+- **What it is:** The ECDC Surveillance Atlas provides human invasive-isolate resistance data from the European Antimicrobial Resistance Surveillance Network (EARS-Net). EARS-Net covers **invasive isolates only** (bloodstream and cerebrospinal fluid). It does **not** cover Salmonella or Campylobacter; those are food/zoonotic pathogens reported through separate EFSA/ECDC channels.
+- **Pathogens covered by EARS-Net:** *Escherichia coli*, *Klebsiella pneumoniae*, *Pseudomonas aeruginosa*, *Acinetobacter* spp., *Staphylococcus aureus* (MRSA), *Enterococcus faecalis*, *Enterococcus faecium*, *Streptococcus pneumoniae*.
+- **Geographic coverage:** EU/EEA countries (30 countries as of 2024 reporting).
+- **Year range:** Data available from approximately 1998 (some countries) to present; most countries continuous from the mid-2000s onward; 2024 data confirmed reported to ECDC in 2025.
+- **Atlas URL (confirmed opens, fetched 2026-12-31):** `https://atlas.ecdc.europa.eu/public/index.aspx`
+- **Direct AMR dataset URL (confirmed opens, fetched 2026-12-31):** `https://atlas.ecdc.europa.eu/public/index.aspx?Dataset=27&HealthTopic=4`
+- **Bulk download status:** No pre-built static bulk file (Excel/CSV/ZIP) confirmed at a direct URL. The Atlas provides an interactive CSV export: select "Antimicrobial Resistance", click "Load data", then Export → CSV file → All time periods, All regions, All indicators. The resulting file is named `ECDC_surveillance_data_Antimicrobial_resistance.csv` (format and size not confirmed without performing the export). This export requires manual interaction with the Atlas UI; it cannot be scripted from a direct URL.
+- **Annual report downloads (confirmed):** PDFs only. The 2024 annual report (`antimicrobial-resistance-eu-annual-epidemiological-report-2024.pdf`, 1.95 MB) and 2023 report (`antimicrobial-resistance-annual-epidemiological-report-EARS-Net-2023.pdf`, 6.13 MB) are available from `https://www.ecdc.europa.eu/en/publications-data/antimicrobial-resistance-eueea-ears-net-annual-epidemiological-report-2024` and the equivalent 2023 page. No machine-readable data files accompany these reports.
+- **EpiPulse metadata file:** `EpiPulseCasesMetadata_2026-11-24.xlsx` (7.05 MB) is available from `https://www.ecdc.europa.eu/en/publications-data/epipulse-cases-metadata` but contains variable definitions and formatting rules only, not resistance data.
+- **WHO/Europe data gateway:** `https://gateway.euro.who.int/en/datasets/amr` lists an AMR ZIP download covering EARS-Net + CAESAR data for 2014–2016 only (last updated December 2017). Direct download URL not confirmed; content and format not inspected.
+- **Why Phase 4 might need it:** EARS-Net provides a long time series (1998–2024) for EU/EEA countries and covers P. aeruginosa, Enterococcus, and S. pneumoniae, which are absent from the GLASS Phase 1 data.
+- **Caveats:** Interactive export only (no confirmed static bulk URL). EU/EEA only — no global coverage. Isolate counts (denominator) are included in the Atlas data but format not confirmed without performing the export. Data policy: ECDC terms (free, attribution required). Not yet read in full.
+- **Manual export steps required (since no bulk URL confirmed):**
+  1. Open `https://atlas.ecdc.europa.eu/public/index.aspx?Dataset=27&HealthTopic=4`.
+  2. In the Health topic dropdown, confirm "Antimicrobial resistance" is selected.
+  3. Click "Load data".
+  4. Click "Export data".
+  5. Set Time period: All periods; Regions: All; Indicators: All.
+  6. Click "Download as CSV file". Save as `data/raw/ECDC_surveillance_data_Antimicrobial_resistance.csv`.
 
 ---
 
