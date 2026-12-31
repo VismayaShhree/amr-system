@@ -1,1 +1,3 @@
-data/
+data/*
+!data/human_vs_animal.csv
+!data/human_vs_animal.png
