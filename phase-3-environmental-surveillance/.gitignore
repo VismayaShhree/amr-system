@@ -1,3 +1,4 @@
 data/*
 !data/human_vs_animal.csv
 !data/human_vs_animal.png
+!data/ecoli_harmonized.csv

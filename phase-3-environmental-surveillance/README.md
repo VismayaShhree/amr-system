@@ -49,3 +49,21 @@ published as a PDF; structured data are not yet extracted.
 
 **No environmental data.** Wastewater and environmental metagenomics are planned
 but not yet integrated.
+
+## E. coli data coverage (EFSA/ECDC 2023–2024)
+
+Annex C of Zenodo record 17950222 is the only machine-readable E. coli file in
+this publication. It contains indicator *E. coli* from live food-producing animals
+(pigs 2023, calves 2023, broilers 2024, turkeys 2024) and from imported meat at
+Border Control Posts (pig meat 2023, bovine meat 2023, broiler meat 2024, turkey
+meat 2024). `harmonize_ecoli.py` produces `data/ecoli_harmonized.csv` (2,325 rows,
+15 antibiotics, 0 duplicate keys).
+
+No human-side E. coli annex exists in this publication. The human comparison
+(`compare_ecoli.py`) cannot be computed and has not been written.
+
+**No human E. coli resistance data.** Zenodo 17950222 (EFSA/ECDC 2023–2024 EU
+Summary Report annexes) contains no human indicator *E. coli* resistance annex.
+The ECDC Surveillance Atlas provides human *E. coli* data interactively but does
+not offer a machine-readable bulk download for this pathogen in an equivalent
+country × antibiotic format. No substitute source has been used.
