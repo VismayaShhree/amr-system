@@ -10,7 +10,7 @@ Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University
 |---|--------|----------------|--------|
 | 1 | `phase-1-intelligence-layer` | Matching layer between resistance surveillance data and every known AMP and small molecule, with alerts | Prototype v0.1.0, published (DOI 10.5281/zenodo.25797577) |
 | 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | [Prototype: GDP-proportional fair share for G7+EU27, plus a resistance-adjustment demonstration (16 of 31 countries have data)](phase-2-economic-model/README.md) |
-| 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | Not started |
+| 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | [Prototype v0.3.0 — EFSA/ECDC Salmonella and E. coli (human, animal, imported meat) and Munk 2022 sewage metagenomics, harmonized](phase-3-environmental-surveillance/README.md) |
 | 4 | `phase-4-resistance-clock` | Annual country-level resistance index with accountability tied to it | Not started |
 | 5 | `phase-5-living-amp-pipeline` | Continuous screening of every published AMP against current resistance profiles | Not started |
 
@@ -25,6 +25,12 @@ cp .env.example .env     # add your Anthropic Console API key
 ```
 
 Never commit `.env`. It is in `.gitignore`.
+
+## Releases
+
+- v0.1.0 — DOI [10.5281/zenodo.25797577](https://doi.org/10.5281/zenodo.25797577)
+- v0.2.0 — DOI [10.5281/zenodo.25809575](https://doi.org/10.5281/zenodo.25809575) *(not yet independently verified)*
+- v0.3.0 — DOI pending Zenodo publication
 
 ## Citing
 

@@ -7,8 +7,8 @@ authors:
     given-names: Dhanashree
     orcid: "https://orcid.org/0000-0001-6976-6109"
     affiliation: "The Ohio State University, College of Food, Agricultural, and Environmental Sciences"
-version: 0.1.0
-date-released: 2026-12-29
+version: 0.3.0
+date-released: 2026-12-31
 license: MIT
 keywords:
   - antimicrobial resistance

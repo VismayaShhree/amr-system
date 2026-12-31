@@ -8,7 +8,15 @@ See [SOURCES.md](SOURCES.md) for exact download URLs, file sizes, and coverage d
 
 ## Status
 
-Planning; first slice = Salmonella and E. coli, human versus animal and food
+Prototype v0.3.0
+
+## Known gaps
+
+- Salmonella food data (Annex A.3) is published as a PDF; structured data not extracted.
+- No human E. coli resistance annex exists in the EFSA/ECDC 2023–2024 publication.
+- Sewage gene clusters are PanRes IDs; mapping to drug classes requires `panres_metadata_fixed.csv`, which is not published in Zenodo.
+- The human-versus-animal correlation result covers 15–17 countries depending on drug, and is a Spearman correlation only — not a causal finding.
+- NCBI Pathogen Detection (WGS isolate metadata) and US NARMS data are listed in SOURCES.md but not yet integrated.
 
 ## Results
 
