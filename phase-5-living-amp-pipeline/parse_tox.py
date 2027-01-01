@@ -106,7 +106,7 @@ _U = (
     r"|mM|nM)"
 )
 
-_HEMOL_KW = r"(?:hemolysis|lysis|RBC\s*lysis|hemolytic\s+activity|hemolytic)"
+_HEMOL_KW = r"(?:h[ae]molysis|lysis|RBC\s*lysis|h[ae]molytic\s+activity|h[ae]molytic)"
 
 # Named-measure with optional ± error term and optional operator
 _MEASURE_NAMES = (
@@ -148,11 +148,11 @@ _PCT_EQ_RE = re.compile(
 
 # No toxicity / no hemolysis up to a stated concentration
 _NOUP_RE = re.compile(
-    r"(?:no\s+(?:hemolytic\s+activity|hemolysis|hemolytic|lysis|cytotoxic(?:ity)?|adverse\s+effect)"
-    r"|not\s+(?:hemolytic|cytotoxic|lytic|toxic)\s+to\b"
+    r"(?:no\s+(?:h[ae]molytic\s+activity|h[ae]molysis|h[ae]molytic|lysis|cytotoxic(?:ity)?|adverse\s+effect)"
+    r"|not\s+(?:h[ae]molytic|cytotoxic|lytic|toxic)\s+to\b"
     r"|not\s+cytotoxic\b"
-    r"|was\s+not\s+(?:hemolytic|cytotoxic)"
-    r"|non[- ]hemolytic)"
+    r"|was\s+not\s+(?:h[ae]molytic|cytotoxic)"
+    r"|non[- ]h[ae]molytic)"
     r"[^.]{0,160}?"
     r"(\d[\d\.]*)\s*(" + _U + r")"
     r"|up\s+to\s+(\d[\d\.]*)\s*(" + _U + r")[^.]{0,80}?"
@@ -176,8 +176,8 @@ _SPECIES_MAP = {
 }
 _SPECIES_RE = re.compile(
     r"\b(human|sheep|rat|rabbit|horse|equine|murine|mouse|bovine|porcine|monkey)\b"
-    r"[^.]{0,40}?(?:red\s+blood\s+cells?|erythrocytes?|RBC[s]?|blood\s+(?:cells?|agar)?|\bblood\b)"
-    r"|(?:red\s+blood\s+cells?|erythrocytes?|RBC[s]?)"
+    r"[^.]{0,40}?(?:red\s+(?:blood\s+)?cells?|erythrocytes?|RBC[s]?|blood\s+(?:cells?|agar)?|\bblood\b)"
+    r"|(?:red\s+(?:blood\s+)?cells?|erythrocytes?|RBC[s]?)"
     r"[^.]{0,40}?\b(human|sheep|rat|rabbit|horse|equine|murine|mouse|bovine|porcine|monkey)\b",
     re.IGNORECASE | re.DOTALL,
 )
@@ -215,7 +215,7 @@ def _extract_species(text: str) -> str:
     if m:
         s = (m.group(1) or m.group(2) or "").lower()
         return _SPECIES_MAP.get(s, s)
-    if re.search(r"red\s+blood\s+cells?|erythrocytes?|RBC[s]?", text, re.I):
+    if re.search(r"red\s+(?:blood\s+)?cells?|erythrocytes?|RBC[s]?", text, re.I):
         return "unknown"
     return ""
 
@@ -331,6 +331,7 @@ def _parse_field(
             results.append(_base(name, val, op_raw, unit, cell=cell))
 
     # ── 2. "N% Hemolysis=CONC UNIT" with optional pct operator ───────────────
+    # "50% Hemolysis=X unit" is by definition an HC50, not a percent point.
     pct_eq_points: list[tuple[float, float, str]] = []  # (pct_float, conc_ug_ml, cell)
     for m in _PCT_EQ_RE.finditer(text):
         pct_op = m.group(1)   # "<", ">", or ""
@@ -338,14 +339,21 @@ def _parse_field(
         conc   = float(m.group(3))
         unit   = m.group(4).strip()
         ug_ml, note, status = convert_to_ug_per_ml(conc, unit, mw)
-        cell = f"{pct_op}{pct}% hemolysis; {cell_base or 'RBC'}"
-        results.append({
-            **_base("percent_hemolysis_at_conc", conc, pct_op or "=", unit,
-                    cell=cell, note=note, point_idx=len(pct_eq_points)),
-            "parse_status": status,
-        })
-        if ug_ml is not None:
-            pct_eq_points.append((pct, ug_ml, cell))
+        if pct == 50.0 and pct_op == "":
+            # Directly an HC50 by definition
+            results.append({
+                **_base("HC50", conc, "=", unit, note=note),
+                "parse_status": status,
+            })
+        else:
+            cell = f"{pct_op}{pct}% hemolysis; {cell_base or 'RBC'}"
+            results.append({
+                **_base("percent_hemolysis_at_conc", conc, pct_op or "=", unit,
+                        cell=cell, note=note, point_idx=len(pct_eq_points)),
+                "parse_status": status,
+            })
+            if ug_ml is not None:
+                pct_eq_points.append((pct, ug_ml, cell))
 
     # ── 3. "N% hemolysis at CONC UNIT" multi-regex ───────────────────────────
     pct_points: list[tuple[float, float, str]] = []   # (pct_float, conc_ug_ml, cell)

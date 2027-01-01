@@ -179,36 +179,58 @@ Changes from old to new exact:
 
 ## Scoring (`score.py`)
 
-`score.py` reads `data/peptide_mic.csv`, merges same-sequence peptides across DRAMP
-and APD into one record per sequence per pathogen, and assigns a tier. Outputs:
-`data/peptide_scores.csv` and `data/report_peptides.md` (both gitignored).
+`score.py` reads `data/peptide_mic.csv` and `data/peptide_tox.csv`, merges same-sequence
+peptides across DRAMP and APD into one record per sequence per pathogen, assigns a potency
+tier and a safety class, and produces a shortlist. Outputs: `data/peptide_scores.csv` and
+`data/report_peptides.md` (both gitignored).
 
-**Tier rules** (`MIC_CUTOFF = 8.0 µg/mL`, config constant at the top of `score.py`):
+Config constants at the top of `score.py`:
+
+| Constant | Value | Role |
+|----------|-------|------|
+| `MIC_CUTOFF` | 8.0 µg/mL | tiers A and B require best MIC ≤ this |
+| `SI_SELECTIVE` | 10.0 | selectivity index threshold for "Selective" |
+| `HEMOLYSIS_LOW_PCT` | 10.0 % | max lysis at ≥ best_MIC for "Probable" |
+
+**Potency tier rules:**
 
 | Tier | Criterion |
 |------|-----------|
-| **A** | Best exact-operator (`=`) MIC ≤ `MIC_CUTOFF` µg/mL, on a resistant strain (MRSA, MDR, ESBL, carbapenem-resistant, clinical isolate, VISA, etc.) |
-| **B** | Best exact-operator MIC ≤ `MIC_CUTOFF` µg/mL, standard or unknown strain |
-| **C** | Best exact-operator MIC > `MIC_CUTOFF` µg/mL |
-| **Unranked** | No exact-operator (`=`) MIC for that pathogen; listed with count only, not ranked |
+| **A** | Best exact (`=`) MIC ≤ `MIC_CUTOFF`, on a resistant strain |
+| **B** | Best exact MIC ≤ `MIC_CUTOFF`, standard/unknown strain |
+| **C** | Best exact MIC > `MIC_CUTOFF` |
+| **Unranked** | No exact-operator MIC |
 
-Only `mic_operator == "="` rows are used for ranking. Inequality rows (`>`, `<`, `≤`, `≥`)
-contribute to resistant-strain detection and measurement count but not to the best MIC.
+**Safety class rules** (from `data/peptide_tox.csv`, hemolysis rows; human RBC preferred):
 
-**Tier counts** (Phase 1 DRAMP cache, 25% threshold, species-level match):
+| Class | Criterion |
+|-------|-----------|
+| **Selective** | Selectivity index (SI = HC50 / best_MIC) ≥ `SI_SELECTIVE`. Lower-bound HC50 (operator `>`) counts toward Selective. |
+| **Probable** | No HC50 available, but at least one measured point shows ≤ `HEMOLYSIS_LOW_PCT`% lysis at a concentration ≥ best_MIC. |
+| **Hemolytic** | HC50 ≤ best_MIC (exact or upper-bound), OR any measured point shows ≥ 50% lysis at concentration ≤ best_MIC. |
+| **Unclear** | HC50 exists (exact or bound) but SI falls between 1× and `SI_SELECTIVE`× best_MIC; no conclusion possible. |
+| **No data** | No numeric hemolysis data in `data/peptide_tox.csv` for this peptide. Absence of data is **not** absence of toxicity. |
 
-| Pathogen | A | B | C | Unranked | Total scored |
-|----------|---|---|---|----------|-------------|
-| *Acinetobacter baumannii* | 2 | 36 | 30 | 8 | 76 |
-| *Neisseria gonorrhoeae* | 0 | 2 | 5 | 1 | 8 |
-| *Escherichia coli* | 1 | 629 | 1,052 | 128 | 1,810 |
-| *Salmonella enterica* | 0 | 195 | 165 | 60 | 420 |
-| *Klebsiella pneumoniae* | 0 | 90 | 167 | 40 | 297 |
+`cytotoxicity_ic50_ug_ml` (lowest IC50 across cell lines) is recorded as an extra information
+column but is **not** used in safety_class assignment.
 
-The report (`data/report_peptides.md`) carries a disclaimer that it has no toxicity
-or hemolysis data, that MICs from different labs are not strictly comparable, that
-molar conversions are sequence-MW estimates, and that Unranked peptides are listed
-with a count only.
+**Shortlist** = tier A or B AND safety_class Selective or Probable. Ranked by safety_class
+(Selective first), then SI descending, then best_MIC ascending.
+
+**Tier A+B counts by safety class** (DRAMP 4.0, 25% threshold):
+
+| Pathogen | Selective | Probable | Hemolytic | Unclear | No data |
+|----------|-----------|----------|-----------|---------|---------|
+| *Acinetobacter baumannii* | 21 | 2 | 0 | 3 | 12 |
+| *Neisseria gonorrhoeae* | 0 | 0 | 0 | 0 | 2 |
+| *Escherichia coli* | 100 | 21 | 2 | 33 | 474 |
+| *Salmonella enterica* | 42 | 12 | 1 | 13 | 127 |
+| *Klebsiella pneumoniae* | 10 | 4 | 0 | 2 | 74 |
+
+The report (`data/report_peptides.md`) carries a full disclaimer: MIC and hemolysis
+values come from different labs and methods; percent-hemolysis HC50 is an interpolation
+estimate; molar conversions use MW from sequence; red-blood-cell species differ between
+studies; peptides with No data are not shown as safe.
 
 ---
 

@@ -2,19 +2,24 @@
 """
 Score AMPs against Phase 1 priority pathogens.
 
-Tiers (per pathogen, species-level MIC match):
+Potency tiers (per pathogen, species-level MIC match):
   A = best exact-operator (=) MIC <= MIC_CUTOFF, on a resistant strain
-  B = best exact-operator MIC <= MIC_CUTOFF, standard or unknown strain
+  B = best exact-operator MIC <= MIC_CUTOFF, standard/unknown strain
   C = best exact-operator MIC > MIC_CUTOFF
   Unranked = no exact-operator MIC for this pathogen
 
-Same-sequence peptides from DRAMP and APD are merged into one record.
+Safety classes (from data/peptide_tox.csv hemolysis rows):
+  Selective  — SI = HC50 / best_MIC >= SI_SELECTIVE; lower-bound HC50 counts
+  Probable   — no HC50 but a point with lysis <= HEMOLYSIS_LOW_PCT at >= best_MIC
+  Hemolytic  — HC50 <= best_MIC, or any point >= 50% lysis at <= best_MIC
+  Unclear    — HC50 bound between 1× and SI_SELECTIVE× best_MIC
+  No data    — no numeric hemolysis data for this peptide
 
-Outputs:
-  data/peptide_scores.csv
-  data/report_peptides.md
+Shortlist = tier A or B AND safety_class Selective or Probable.
+Ranked by safety_class (Selective first), SI desc, best_MIC asc.
 
-Usage: python score.py
+Outputs: data/peptide_scores.csv, data/report_peptides.md
+Usage:   python score.py
 """
 from __future__ import annotations
 
@@ -26,14 +31,17 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 DB = HERE / "../phase-1-intelligence-layer/data/amr.db"
-MIC_CSV = HERE / "data/peptide_mic.csv"
+MIC_CSV    = HERE / "data/peptide_mic.csv"
+TOX_CSV    = HERE / "data/peptide_tox.csv"
 SCORES_CSV = HERE / "data/peptide_scores.csv"
-REPORT_MD = HERE / "data/report_peptides.md"
+REPORT_MD  = HERE / "data/report_peptides.md"
 
 # ── Config ────────────────────────────────────────────────────────────────────
-MIC_CUTOFF: float = 8.0   # µg/mL; tiers A and B require best exact-operator MIC <= this
+MIC_CUTOFF:        float = 8.0    # µg/mL; tiers A and B require best MIC <= this
+SI_SELECTIVE:      float = 10.0   # selectivity index threshold for "Selective"
+HEMOLYSIS_LOW_PCT: float = 10.0   # max % lysis at >= best_MIC for "Probable"
 
-# ── Priority pathogens (Phase 1, 25% threshold) ───────────────────────────────
+# ── Priority pathogens ────────────────────────────────────────────────────────
 TARGET_SPECIES: list[str] = [
     "Acinetobacter baumannii",
     "Neisseria gonorrhoeae",
@@ -42,7 +50,6 @@ TARGET_SPECIES: list[str] = [
     "Klebsiella pneumoniae",
 ]
 
-# Triggering antibiotics from Phase 1 report (alert_20261230_091427.md)
 PATHOGEN_ALERTS: dict[str, list[tuple]] = {
     "Acinetobacter baumannii": [
         ("Doripenem",                    "Carbapenems",     62.0,  384,     "2019-2020"),
@@ -67,24 +74,159 @@ PATHOGEN_ALERTS: dict[str, list[tuple]] = {
     ],
 }
 
-# ── Resistant strain detection ────────────────────────────────────────────────
+# ── MIC / potency tier ────────────────────────────────────────────────────────
 _RESISTANT_RE = re.compile(
     r"\b(?:MRSA|MDR|XDR|PDR|drug[- ]resistant|resistant|ESBL|"
     r"carbapenem[- ]resistant|clinical\s+isolate|VISA|VRSA|"
     r"methicillin[- ]resistant|vancomycin[- ]resistant)\b",
     re.IGNORECASE,
 )
-
 EXACT_OPS: frozenset[str] = frozenset({"="})
 
 
-def is_resistant_strain(strain_note: str | float | None,
-                         organism_text: str | float | None) -> bool:
-    """True if any field mentions a resistant/clinical strain."""
-    for text in (strain_note, organism_text):
-        if isinstance(text, str) and _RESISTANT_RE.search(text):
+def is_resistant_strain(strain_note, organism_text) -> bool:
+    for t in (strain_note, organism_text):
+        if isinstance(t, str) and _RESISTANT_RE.search(t):
             return True
     return False
+
+
+# ── Toxicity helpers ──────────────────────────────────────────────────────────
+_PCT_FROM_CELL_RE = re.compile(
+    r"([<>≤≥]?)(\d[\d\.]*)\s*%\s*(?:h[ae]molysis|lysis|h[ae]molytic)", re.I
+)
+
+_HC50_MEASURES = frozenset({"HC50_SUMMARY", "HC50", "HD50", "MHC"})
+_OP_BOUNDS = frozenset({">", "≥"})
+_OP_UPPER  = frozenset({"<", "≤"})
+
+
+def _pct_from_cell(cell_text: str) -> tuple[str, float] | None:
+    m = _PCT_FROM_CELL_RE.search(str(cell_text))
+    if m:
+        return (m.group(1) or "="), float(m.group(2))
+    return None
+
+
+def _get_hc50(mol_ids: list[str], hemo_df: pd.DataFrame
+              ) -> tuple[float | None, str, str, bool]:
+    """
+    Return (hc50_ug_ml, operator, species, species_flag).
+    Prefers human RBC; falls back to other species (species_flag=True).
+    Uses HC50_summary, HC50, HD50, MHC measure rows with parsed status.
+    Takes lowest hc50_ug_ml as conservative safety estimate.
+    """
+    sub = hemo_df[
+        hemo_df["peptide_id"].isin(mol_ids) &
+        hemo_df["measure"].str.upper().isin(_HC50_MEASURES) &
+        (hemo_df["parse_status"] == "parsed") &
+        hemo_df["value_ug_per_ml"].notna()
+    ].copy()
+
+    if sub.empty:
+        return None, "", "", False
+
+    def _best(rows: pd.DataFrame) -> tuple[float | None, str, str]:
+        if rows.empty:
+            return None, "", ""
+        r = rows.sort_values("value_ug_per_ml").iloc[0]
+        return r["value_ug_per_ml"], r.get("operator", "="), str(r.get("species", ""))
+
+    human = sub[sub["species"] == "human"]
+    val, op, sp = _best(human)
+    if val is not None:
+        return val, op, sp, False
+
+    val, op, sp = _best(sub)
+    return val, op, sp, True
+
+
+def _get_pct_points(mol_ids: list[str], hemo_df: pd.DataFrame
+                    ) -> list[tuple[float, float, str]]:
+    """Return [(pct, conc_ug_ml, pct_op)] from percent_hemolysis_at_conc rows."""
+    sub = hemo_df[
+        hemo_df["peptide_id"].isin(mol_ids) &
+        (hemo_df["measure"] == "percent_hemolysis_at_conc") &
+        (hemo_df["parse_status"] == "parsed") &
+        hemo_df["value_ug_per_ml"].notna()
+    ]
+    pts = []
+    for _, row in sub.iterrows():
+        info = _pct_from_cell(row["cell_text"])
+        if info:
+            pct_op, pct_val = info
+            pts.append((pct_val, row["value_ug_per_ml"], pct_op))
+    return pts
+
+
+def _get_cyto_ic50(mol_ids: list[str], cyto_df: pd.DataFrame
+                   ) -> tuple[float | None, str]:
+    """Return (lowest_ic50_ug_ml, cell_text)."""
+    sub = cyto_df[
+        cyto_df["peptide_id"].isin(mol_ids) &
+        (cyto_df["parse_status"] == "parsed") &
+        cyto_df["value_ug_per_ml"].notna()
+    ]
+    if sub.empty:
+        return None, ""
+    r = sub.sort_values("value_ug_per_ml").iloc[0]
+    return r["value_ug_per_ml"], str(r.get("cell_text", ""))
+
+
+def classify_safety(
+    best_mic: float | None,
+    hc50: float | None,
+    hc50_op: str,
+    pct_points: list[tuple[float, float, str]],
+    has_hemo_data: bool,
+) -> str:
+    """
+    Returns safety_class.
+    pct_points: list of (pct_value, conc_ug_ml, pct_op)
+    """
+    if not has_hemo_data or best_mic is None or best_mic <= 0:
+        return "No data"
+
+    # Hemolytic: any point >= 50% at conc <= MIC
+    for pct_val, conc, pct_op in pct_points:
+        if pct_val >= 50 and conc <= best_mic and pct_op not in ("<", "≤"):
+            return "Hemolytic"
+
+    # Hemolytic via HC50
+    if hc50 is not None:
+        if hc50_op in ("=", "", None) or hc50_op in _OP_UPPER:
+            if hc50 <= best_mic:
+                return "Hemolytic"
+
+    # Selective: lower-bound SI counts
+    if hc50 is not None:
+        if hc50_op in ("=", "", None) or hc50_op in _OP_BOUNDS:
+            si = hc50 / best_mic
+            if si >= SI_SELECTIVE:
+                return "Selective"
+
+    # Probable: no HC50 but point with low lysis at >= MIC
+    if hc50 is None:
+        for pct_val, conc, pct_op in pct_points:
+            if pct_val <= HEMOLYSIS_LOW_PCT and conc >= best_mic:
+                return "Probable"
+        return "No data"
+
+    # Unclear: HC50 is between 1× and SI_SELECTIVE× MIC (or bound in that range)
+    return "Unclear"
+
+
+def compute_si(hc50: float | None, hc50_op: str, best_mic: float | None
+               ) -> tuple[float | None, str]:
+    """Return (si_value, si_op). si_op '>' means lower bound."""
+    if hc50 is None or best_mic is None or best_mic <= 0:
+        return None, ""
+    si = round(hc50 / best_mic, 2)
+    if hc50_op in _OP_BOUNDS:
+        return si, ">"
+    if hc50_op in _OP_UPPER:
+        return si, "<"
+    return si, "="
 
 
 # ── Scoring ───────────────────────────────────────────────────────────────────
@@ -92,26 +234,20 @@ def score_pathogen(
     target: str,
     mic_df: pd.DataFrame,
     mol_df: pd.DataFrame,
+    hemo_df: pd.DataFrame,
+    cyto_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    """
-    Score peptides for one pathogen. Returns one row per unique sequence.
-    mol_df must have columns: id, source, sequence, length, mol_type.
-    mic_df must have columns from parse_mic.py output.
-    """
     rows = mic_df[
         (mic_df["organism_species"] == target) &
         (mic_df["parse_status"].isin(["parsed", "no_sequence"]))
     ].copy()
-
     if rows.empty:
         return pd.DataFrame()
 
-    # Join sequence and length from molecules table
     mol_id_df = mol_df[["id", "sequence", "length"]].rename(columns={"id": "peptide_id"})
     rows = rows.merge(mol_id_df, on="peptide_id", how="left")
     rows["seq_norm"] = rows["sequence"].str.upper().str.strip().fillna("")
 
-    # Build sequence → {all_ids, all_sources} for DRAMP+APD overlap
     pep_mol = mol_df[mol_df["mol_type"] == "peptide"].copy()
     pep_mol["seq_norm"] = pep_mol["sequence"].str.upper().str.strip().fillna("")
     seq_index = (
@@ -125,26 +261,13 @@ def score_pathogen(
         if not seq_norm:
             continue
 
-        exact_rows = grp[
-            grp["mic_operator"].isin(EXACT_OPS) & grp["mic_ug_per_ml"].notna()
-        ]
-        best_mic = (
-            float(exact_rows["mic_ug_per_ml"].min())
-            if not exact_rows.empty else None
-        )
-
+        exact_rows = grp[grp["mic_operator"].isin(EXACT_OPS) & grp["mic_ug_per_ml"].notna()]
+        best_mic = float(exact_rows["mic_ug_per_ml"].min()) if not exact_rows.empty else None
         n_meas = int(grp["mic_ug_per_ml"].notna().sum())
         resistant = bool(
-            grp.apply(
-                lambda r: is_resistant_strain(
-                    r.get("strain_note"), r.get("organism_text")
-                ),
-                axis=1,
-            ).any()
+            grp.apply(lambda r: is_resistant_strain(r.get("strain_note"), r.get("organism_text")), axis=1).any()
         )
-        mw_est = bool(
-            grp["conversion_note"].str.contains("MW estimated", na=False).any()
-        )
+        mw_est = bool(grp["conversion_note"].str.contains("MW estimated", na=False).any())
 
         if best_mic is None:
             tier = "Unranked"
@@ -155,7 +278,6 @@ def score_pathogen(
         else:
             tier = "C"
 
-        # Merge sources across DRAMP + APD same-sequence overlap
         if seq_norm in seq_index.index:
             all_ids = seq_index.loc[seq_norm, "all_ids"]
             all_sources = sorted(set(seq_index.loc[seq_norm, "all_sources"]))
@@ -163,17 +285,52 @@ def score_pathogen(
             all_ids = list(grp["peptide_id"].unique())
             all_sources = sorted(set(grp["source"].dropna()))
 
+        # ── toxicity / safety ─────────────────────────────────────────────
+        hc50, hc50_op, hc50_sp, sp_flag = _get_hc50(all_ids, hemo_df)
+        pct_pts = _get_pct_points(all_ids, hemo_df)
+        has_hemo = not hemo_df[
+            hemo_df["peptide_id"].isin(all_ids) &
+            (hemo_df["parse_status"] == "parsed")
+        ].empty
+
+        # also count no_toxicity_up_to rows as "has data" for Probable/Unclear
+        has_hemo = has_hemo or not hemo_df[
+            hemo_df["peptide_id"].isin(all_ids) &
+            (hemo_df["measure"] == "no_toxicity_up_to") &
+            (hemo_df["parse_status"] == "parsed")
+        ].empty
+
+        safety = classify_safety(best_mic, hc50, hc50_op, pct_pts, has_hemo)
+        si_val, si_op = compute_si(hc50, hc50_op, best_mic)
+        cyto_ic50, cyto_cell = _get_cyto_ic50(all_ids, cyto_df)
+
+        # raw hemolysis text (first HC50 row's raw_text, for reporting)
+        hemo_sub = hemo_df[hemo_df["peptide_id"].isin(all_ids) &
+                            hemo_df["measure"].str.upper().isin(_HC50_MEASURES) &
+                            (hemo_df["parse_status"] == "parsed")]
+        hemo_raw = hemo_sub["raw_text"].iloc[0][:120] if not hemo_sub.empty else ""
+
         records.append({
-            "pathogen":            target,
-            "tier":                tier,
-            "peptide_ids":         "; ".join(str(i) for i in all_ids),
-            "sequence":            seq_norm,
-            "length":              len(seq_norm),
-            "best_mic_ug_ml":      round(best_mic, 4) if best_mic is not None else None,
-            "n_measurements":      n_meas,
-            "resistant_strain_flag": resistant,
-            "mw_estimated_flag":   mw_est,
-            "sources":             "; ".join(all_sources),
+            "pathogen":               target,
+            "tier":                   tier,
+            "peptide_ids":            "; ".join(str(i) for i in all_ids),
+            "sequence":               seq_norm,
+            "length":                 len(seq_norm),
+            "best_mic_ug_ml":         round(best_mic, 4) if best_mic is not None else None,
+            "n_measurements":         n_meas,
+            "resistant_strain_flag":  resistant,
+            "mw_estimated_flag":      mw_est,
+            "sources":                "; ".join(all_sources),
+            "hc50_ug_ml":             round(hc50, 4) if hc50 is not None else None,
+            "hc50_operator":          hc50_op,
+            "hc50_species":           hc50_sp,
+            "species_flag":           sp_flag,
+            "selectivity_index":      si_val,
+            "si_operator":            si_op,
+            "safety_class":           safety,
+            "cytotoxicity_ic50_ug_ml": round(cyto_ic50, 4) if cyto_ic50 is not None else None,
+            "cytotoxicity_cell":      cyto_cell,
+            "hemo_raw_text":          hemo_raw,
         })
 
     df = pd.DataFrame(records)
@@ -186,24 +343,39 @@ def score_pathogen(
     df = df.sort_values(["_to", "_ms"]).drop(columns=["_to", "_ms"])
     df = df.reset_index(drop=True)
     df.insert(1, "rank", range(1, len(df) + 1))
+
+    # Shortlist flag (tier A or B, safety Selective or Probable)
+    _SAFE_CLASSES = frozenset({"Selective", "Probable"})
+    _RANKED_TIERS = frozenset({"A", "B"})
+    df["shortlist"] = (
+        df["tier"].isin(_RANKED_TIERS) & df["safety_class"].isin(_SAFE_CLASSES)
+    )
     return df
 
 
-# ── Report writing ────────────────────────────────────────────────────────────
+# ── Report ────────────────────────────────────────────────────────────────────
+_SAFETY_ORDER = ["Selective", "Probable", "Hemolytic", "Unclear", "No data"]
+_SAFE_CLASSES = frozenset({"Selective", "Probable"})
+_RANKED_TIERS = frozenset({"A", "B"})
+
+
 def write_report(all_scores: pd.DataFrame) -> str:
-    lines: list[str] = [
+    lines = [
         "# Phase 5: AMP Candidate Report",
         "",
-        "> **Disclaimer:** This report has no toxicity or hemolysis data.",
-        "> MICs come from different laboratories and methods and are not strictly comparable.",
-        "> Molar-unit MICs are estimates derived from MW calculated from sequence.",
-        "> Unranked peptides (no exact-operator MIC for this pathogen) are listed",
-        "> separately with a count only and are not ranked.",
+        "> **Disclaimer:** MIC values and hemolysis measurements come from different",
+        "> laboratories and assay methods and are not strictly comparable across studies.",
+        "> Percent-hemolysis interpolation is an estimate; the true HC50 may differ.",
+        "> Molar-to-mass conversions (µM → µg/mL) are estimated from MW derived from",
+        "> sequence; non-standard residues or modifications will cause errors.",
+        "> Species of red blood cells differ between studies; human RBC is preferred",
+        "> but not always available. Peptides with **No data** are not shown as safe;",
+        "> absence of hemolysis data is not absence of toxicity.",
         "",
     ]
 
     for target in TARGET_SPECIES:
-        scores = all_scores[all_scores["pathogen"] == target]
+        s = all_scores[all_scores["pathogen"] == target]
         lines.append(f"## {target}")
         lines.append("")
 
@@ -216,60 +388,67 @@ def write_report(all_scores: pd.DataFrame) -> str:
             lines.append(f"| {ab} | {cls} | {pct}% | {iso:,} | {yrs} |")
         lines.append("")
 
-        # Tier counts
-        tc = scores["tier"].value_counts().to_dict()
-        lines.append("### Tier summary")
+        # Count table: tier × safety_class (A+B only)
+        ab = s[s["tier"].isin(_RANKED_TIERS)]
+        lines.append("### Potency × safety count (tiers A and B)")
         lines.append("")
-        lines.append("| Tier | Count | Criterion |")
-        lines.append("|------|-------|-----------|")
-        lines.append(
-            f"| A | {tc.get('A', 0)} | exact MIC ≤ {MIC_CUTOFF:.0f} µg/mL, resistant strain |"
-        )
-        lines.append(
-            f"| B | {tc.get('B', 0)} | exact MIC ≤ {MIC_CUTOFF:.0f} µg/mL, standard/unknown strain |"
-        )
-        lines.append(f"| C | {tc.get('C', 0)} | exact MIC > {MIC_CUTOFF:.0f} µg/mL |")
-        lines.append(
-            f"| Unranked | {tc.get('Unranked', 0)} | no exact-operator MIC for this pathogen |"
-        )
+        lines.append("| Tier | Selective | Probable | Hemolytic | Unclear | No data |")
+        lines.append("|------|-----------|----------|-----------|---------|---------|")
+        for tier in ["A", "B"]:
+            t = ab[ab["tier"] == tier]
+            tc = t["safety_class"].value_counts()
+            lines.append(
+                f"| {tier} | {tc.get('Selective',0)} | {tc.get('Probable',0)} | "
+                f"{tc.get('Hemolytic',0)} | {tc.get('Unclear',0)} | {tc.get('No data',0)} |"
+            )
         lines.append("")
 
-        # Top 20
-        ranked = scores[scores["tier"] != "Unranked"].head(20)
-        if not ranked.empty:
-            lines.append("### Top 20 ranked peptides")
-            lines.append("")
+        # Shortlist top 20
+        sl = s[s["shortlist"]].copy()
+        _SC_ORD = {"Selective": 0, "Probable": 1}
+        sl = sl.assign(
+            _sc=sl["safety_class"].map(_SC_ORD).fillna(9),
+            _si=sl["selectivity_index"].fillna(-1) * -1,
+            _mic=sl["best_mic_ug_ml"].fillna(1e9),
+        ).sort_values(["_sc", "_si", "_mic"]).drop(columns=["_sc", "_si", "_mic"])
+
+        lines.append(f"### Shortlist – top 20 (tier A/B, Selective/Probable)")
+        lines.append("")
+        if sl.empty:
+            lines.append("*No shortlist peptides for this pathogen.*")
+        else:
             lines.append(
-                "| Rank | Tier | Best MIC µg/mL | MW est. | Resistant | "
-                "Seq (first 20 aa) | Length | Sources |"
+                "| # | Tier | Safety | Best MIC µg/mL | HC50 µg/mL | SI | "
+                "MW? | Resistant | Seq (20 aa) | Length | Sources |"
             )
             lines.append(
-                "|------|------|---------------|---------|-----------|"
-                "------------------|--------|---------|"
+                "|---|------|--------|---------------|------------|-----|"
+                "----|-----------|------------|--------|---------|"
             )
-            for _, r in ranked.iterrows():
-                mic_s = (
-                    f"{r['best_mic_ug_ml']:.3f}"
-                    if pd.notna(r["best_mic_ug_ml"])
+            for i, (_, r) in enumerate(sl.head(20).iterrows(), 1):
+                mic_s = f"{r['best_mic_ug_ml']:.3f}" if pd.notna(r["best_mic_ug_ml"]) else "—"
+                hc_s = (
+                    f"{r['hc50_operator']}{r['hc50_ug_ml']:.1f}"
+                    if pd.notna(r.get("hc50_ug_ml"))
                     else "—"
                 )
-                seq_s = (r["sequence"] or "")[:20]
-                if len(r["sequence"] or "") > 20:
-                    seq_s += "…"
-                mw_s = "✓" if r["mw_estimated_flag"] else ""
-                res_s = "✓" if r["resistant_strain_flag"] else ""
+                si_s = (
+                    f"{r['si_operator']}{r['selectivity_index']:.1f}"
+                    if pd.notna(r.get("selectivity_index"))
+                    else "—"
+                )
+                seq_s = (r["sequence"] or "")[:20] + ("…" if len(r["sequence"] or "") > 20 else "")
                 lines.append(
-                    f"| {r['rank']} | {r['tier']} | {mic_s} | {mw_s} | {res_s} | "
+                    f"| {i} | {r['tier']} | {r['safety_class']} | {mic_s} | {hc_s} | {si_s} | "
+                    f"{'✓' if r['mw_estimated_flag'] else ''} | "
+                    f"{'✓' if r['resistant_strain_flag'] else ''} | "
                     f"`{seq_s}` | {r['length']} | {r['sources']} |"
                 )
-            lines.append("")
+        lines.append("")
 
-        unranked_n = tc.get("Unranked", 0)
-        if unranked_n:
-            lines.append(
-                f"*{unranked_n:,} Unranked peptide(s) not listed individually "
-                f"(no exact-operator MIC for {target}).*"
-            )
+        unranked = (s["tier"] == "Unranked").sum()
+        if unranked:
+            lines.append(f"*{unranked:,} Unranked peptides not listed (no exact-operator MIC).*")
             lines.append("")
 
     return "\n".join(lines)
@@ -279,55 +458,63 @@ def write_report(all_scores: pd.DataFrame) -> str:
 def main() -> None:
     print("Loading data …")
     mic_df = pd.read_csv(MIC_CSV)
-    print(f"  peptide_mic.csv: {len(mic_df):,} rows")
+    tox_df = pd.read_csv(TOX_CSV)
+    hemo_df = tox_df[tox_df["assay_type"] == "hemolysis"].copy()
+    cyto_df = tox_df[tox_df["assay_type"] == "cytotoxicity"].copy()
 
     conn = sqlite3.connect(DB)
-    mol_df = pd.read_sql(
-        "SELECT id, source, sequence, length, mol_type FROM molecules", conn
-    )
+    mol_df = pd.read_sql("SELECT id, source, sequence, length, mol_type FROM molecules", conn)
     conn.close()
-    print(f"  molecules: {len(mol_df):,} rows")
 
     all_scores = pd.concat(
-        [score_pathogen(t, mic_df, mol_df) for t in TARGET_SPECIES],
+        [score_pathogen(t, mic_df, mol_df, hemo_df, cyto_df) for t in TARGET_SPECIES],
         ignore_index=True,
     )
 
     SCORES_CSV.parent.mkdir(parents=True, exist_ok=True)
     all_scores.to_csv(SCORES_CSV, index=False)
-    print(f"\nWrote {len(all_scores):,} rows → {SCORES_CSV}")
+    print(f"Wrote {len(all_scores):,} rows → {SCORES_CSV}")
 
-    report_text = write_report(all_scores)
-    REPORT_MD.write_text(report_text, encoding="utf-8")
+    REPORT_MD.write_text(write_report(all_scores), encoding="utf-8")
     print(f"Wrote report → {REPORT_MD}")
 
-    # ── Console output ────────────────────────────────────────────────────────
-    print("\n── Tier counts by pathogen ──────────────────────────────────────")
-    print(f"  {'Pathogen':<30}  {'A':>5}  {'B':>5}  {'C':>5}  {'Unranked':>8}  {'Total':>6}")
+    # ── Console: count table tier A+B × safety ────────────────────────────
+    ab_df = all_scores[all_scores["tier"].isin(_RANKED_TIERS)]
+    print("\n── Tier A+B: pathogen × safety class ─────────────────────────")
+    header = f"  {'Pathogen':<30}  {'Sel':>4}  {'Prob':>4}  {'Hemo':>4}  {'Unclear':>7}  {'No data':>7}"
+    print(header)
     for t in TARGET_SPECIES:
-        s = all_scores[all_scores["pathogen"] == t]
-        tc = s["tier"].value_counts().to_dict()
+        s = ab_df[ab_df["pathogen"] == t]["safety_class"].value_counts()
         print(
-            f"  {t:<30}  {tc.get('A',0):>5}  {tc.get('B',0):>5}"
-            f"  {tc.get('C',0):>5}  {tc.get('Unranked',0):>8}  {len(s):>6}"
+            f"  {t:<30}  {s.get('Selective',0):>4}  {s.get('Probable',0):>4}"
+            f"  {s.get('Hemolytic',0):>4}  {s.get('Unclear',0):>7}  {s.get('No data',0):>7}"
         )
 
-    print("\n── Top 5 per pathogen ──────────────────────────────────────────")
+    # ── Console: top 5 shortlist per pathogen ────────────────────────────
+    print("\n── Top 5 shortlist per pathogen ──────────────────────────────")
     for t in TARGET_SPECIES:
-        s = all_scores[(all_scores["pathogen"] == t) & (all_scores["tier"] != "Unranked")]
+        s = all_scores[all_scores["pathogen"] == t]
+        sl = s[s["shortlist"]].copy()
+        _SC_ORD = {"Selective": 0, "Probable": 1}
+        sl = sl.assign(
+            _sc=sl["safety_class"].map(_SC_ORD).fillna(9),
+            _si=sl["selectivity_index"].fillna(-1) * -1,
+            _mic=sl["best_mic_ug_ml"].fillna(1e9),
+        ).sort_values(["_sc", "_si", "_mic"]).head(5)
+
         print(f"\n  {t}")
-        print(
-            f"  {'Rk':>3}  {'Tier':>4}  {'MIC µg/mL':>10}  {'Res':>3}  "
-            f"{'MW?':>3}  Sequence[:20]"
-        )
-        for _, r in s.head(5).iterrows():
+        for _, r in sl.iterrows():
             mic_s = f"{r['best_mic_ug_ml']:.3f}" if pd.notna(r["best_mic_ug_ml"]) else "—"
-            res_s = "Y" if r["resistant_strain_flag"] else "N"
-            mw_s = "Y" if r["mw_estimated_flag"] else "N"
+            hc_s  = (f"{r['hc50_operator']}{r['hc50_ug_ml']:.1f} ({r['hc50_species']})"
+                     if pd.notna(r.get("hc50_ug_ml")) else "—")
+            si_s  = (f"{r['si_operator']}{r['selectivity_index']:.1f}"
+                     if pd.notna(r.get("selectivity_index")) else "—")
             seq_s = (r["sequence"] or "")[:20]
             print(
-                f"  {r['rank']:>3}  {r['tier']:>4}  {mic_s:>10}  {res_s:>3}  "
-                f"{mw_s:>3}  {seq_s}"
+                f"  [{r['tier']}/{r['safety_class']}] "
+                f"MIC={mic_s}  HC50={hc_s}  SI={si_s}"
+                f"\n    seq: {seq_s}"
+                f"\n    raw: {r['hemo_raw_text'][:80]!r}"
             )
 
 
