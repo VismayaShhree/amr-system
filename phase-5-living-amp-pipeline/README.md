@@ -177,6 +177,41 @@ Changes from old to new exact:
 
 ---
 
+## Scoring (`score.py`)
+
+`score.py` reads `data/peptide_mic.csv`, merges same-sequence peptides across DRAMP
+and APD into one record per sequence per pathogen, and assigns a tier. Outputs:
+`data/peptide_scores.csv` and `data/report_peptides.md` (both gitignored).
+
+**Tier rules** (`MIC_CUTOFF = 8.0 µg/mL`, config constant at the top of `score.py`):
+
+| Tier | Criterion |
+|------|-----------|
+| **A** | Best exact-operator (`=`) MIC ≤ `MIC_CUTOFF` µg/mL, on a resistant strain (MRSA, MDR, ESBL, carbapenem-resistant, clinical isolate, VISA, etc.) |
+| **B** | Best exact-operator MIC ≤ `MIC_CUTOFF` µg/mL, standard or unknown strain |
+| **C** | Best exact-operator MIC > `MIC_CUTOFF` µg/mL |
+| **Unranked** | No exact-operator (`=`) MIC for that pathogen; listed with count only, not ranked |
+
+Only `mic_operator == "="` rows are used for ranking. Inequality rows (`>`, `<`, `≤`, `≥`)
+contribute to resistant-strain detection and measurement count but not to the best MIC.
+
+**Tier counts** (Phase 1 DRAMP cache, 25% threshold, species-level match):
+
+| Pathogen | A | B | C | Unranked | Total scored |
+|----------|---|---|---|----------|-------------|
+| *Acinetobacter baumannii* | 2 | 36 | 30 | 8 | 76 |
+| *Neisseria gonorrhoeae* | 0 | 2 | 5 | 1 | 8 |
+| *Escherichia coli* | 1 | 629 | 1,052 | 128 | 1,810 |
+| *Salmonella enterica* | 0 | 195 | 165 | 60 | 420 |
+| *Klebsiella pneumoniae* | 0 | 90 | 167 | 40 | 297 |
+
+The report (`data/report_peptides.md`) carries a disclaimer that it has no toxicity
+or hemolysis data, that MICs from different labs are not strictly comparable, that
+molar conversions are sequence-MW estimates, and that Unranked peptides are listed
+with a count only.
+
+---
+
 ## Open questions
 
 1. **How to rank when MIC is missing.** Using exact-organism counts from v2

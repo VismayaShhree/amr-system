@@ -563,6 +563,37 @@ def parse_target_organism(
 
             org_clean, extra_strain = normalize_organism_species(org_text)
 
+            # Fix: S. <serovar or 'salmonella'> that failed lookup → Salmonella enterica
+            # Handles: "S. typhimorium", "S. salmonella", "S. enteritidis" etc.
+            if "(genus unresolved)" in org_clean and org_clean.startswith("S. "):
+                parts = org_clean.split()   # ["S.", "typhimorium", "(genus", "unresolved)"]
+                if len(parts) >= 2:
+                    epi_unresolved = parts[1]
+                    epi_lo = epi_unresolved.lower()
+                    sv_result: tuple[str, str, int] | None = None
+                    if epi_lo == "salmonella":
+                        sv_result = ("Salmonella enterica", "", 0)
+                    else:
+                        for _sv in _SALMONELLA_SEROVARS:
+                            if edit_distance(epi_lo, _sv) <= 1:
+                                sv_result = (
+                                    "Salmonella enterica",
+                                    f"serovar {_sv.capitalize()} (fuzzy from S. {epi_unresolved})",
+                                    edit_distance(epi_lo, _sv),
+                                )
+                                break
+                    if sv_result:
+                        org_clean, _sv_extra, _sv_dist = sv_result
+                        if _sv_extra:
+                            extra_strain = (extra_strain + "; " + _sv_extra).strip("; ")
+                        _FUZZY_RECORDS.append({
+                            "peptide_id":        peptide_id,
+                            "raw_organism_text": org_text[:120],
+                            "before_fuzzy":      f"S. {epi_unresolved} (genus unresolved)",
+                            "matched_to":        "Salmonella enterica",
+                            "edit_distance":     _sv_dist,
+                        })
+
             # Fuzzy match against 5 target pathogens
             org_clean, fuzzy_rec = fuzzy_match_target(peptide_id, org_text, org_clean)
             if fuzzy_rec:

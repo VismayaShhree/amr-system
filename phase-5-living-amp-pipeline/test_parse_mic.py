@@ -6,6 +6,7 @@ import math
 import sys
 from pathlib import Path
 
+import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 from parse_mic import (
     estimate_mw,
@@ -276,6 +277,39 @@ check("identical strings = 0", edit_distance("abc", "abc") == 0)
 check("one insert = 1", edit_distance("abc", "abcd") == 1)
 check("one substitution = 1", edit_distance("baumanii", "baumannii") == 1)
 check("two inserts = 2", edit_distance("gonorrhea", "gonorrhoeae") == 2)
+
+# ── TC26: S. typhimorium (unresolved) → Salmonella enterica via serovar fallback
+print("\nTC26: S. typhimorium (unresolved) → Salmonella enterica (serovar fuzzy fallback)")
+rows26 = parse_target_organism(
+    "p_tc26", "dramp", SEQ,
+    "S. typhimorium ATCC 14028 (MIC=4 µg/ml)"
+)
+check("one row", len(rows26) == 1)
+check("species = Salmonella enterica", rows26[0]["organism_species"] == "Salmonella enterica",
+      rows26[0]["organism_species"])
+check("serovar in strain_note", "serovar" in rows26[0]["strain_note"].lower(),
+      rows26[0]["strain_note"])
+
+# ── TC27: S. salmonella → Salmonella enterica (genus == epithet fallback) ─────
+print("\nTC27: S. salmonella → Salmonella enterica")
+rows27 = parse_target_organism(
+    "p_tc27", "dramp", SEQ,
+    "S. salmonella (MIC=8 µg/ml)"
+)
+check("one row", len(rows27) == 1)
+check("species = Salmonella enterica",
+      rows27[0]["organism_species"] == "Salmonella enterica",
+      rows27[0]["organism_species"])
+
+# ── Unresolved count from saved CSV (if present) ──────────────────────────────
+_csv_path = Path(__file__).parent / "data" / "peptide_mic.csv"
+if _csv_path.exists():
+    _mic = pd.read_csv(_csv_path)
+    _unresolved = _mic["organism_species"].str.contains("genus unresolved", na=False).sum()
+    print(f"\nUnresolved rows in data/peptide_mic.csv: {_unresolved:,} "
+          f"(out of {len(_mic):,} total)")
+else:
+    print("\ndata/peptide_mic.csv not found – run parse_mic.py first to see unresolved count")
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 total = PASS + FAIL
