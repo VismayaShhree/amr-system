@@ -2,7 +2,7 @@
 
 A connected system for antimicrobial resistance (AMR) work. Thousands of antimicrobial peptides and small molecules have been found and stored, but no single system links them to what resistance looks like today. This repository builds that link, one phase at a time.
 
-Drug-resistant infections kill over a million people a year and the antibiotic pipeline is thin. Antimicrobial peptides are a promising alternative, but tens of thousands have been reported and most are never followed up. This system pulls together resistance surveillance data and published peptide activity data, ranks the peptides that are both potent against today's resistant pathogens and safe in human cells, and gives labs a shortlist to test. It also models how to pay for new antibiotics fairly and tracks resistance trends over time. Nothing here is a clinical recommendation; all outputs are for expert review.
+Drug-resistant infections kill over a million people a year and the antibiotic pipeline is thin. Antimicrobial peptides are a promising alternative, but tens of thousands have been reported and most are never followed up. This system pulls together resistance surveillance data and published peptide activity data, ranks the peptides that are both potent against today's resistant pathogens and with no hemolysis signal in human red blood cells, and gives labs a shortlist to test. It also models how to pay for new antibiotics fairly and tracks resistance trends over time. Nothing here is a clinical recommendation; all outputs are for expert review.
 
 Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University, CFAES Microscopy Core.
 
@@ -14,7 +14,7 @@ Author: Dhanashree Lokesh (ORCID 0000-0001-6976-6109), The Ohio State University
 | 2 | `phase-2-economic-model` | Subscription-style payment model that separates antibiotic revenue from sales volume | [Prototype v0.2.0 ([DOI 10.5281/zenodo.25809575](https://doi.org/10.5281/zenodo.25809575)): GDP-proportional fair share for G7+EU27, plus a resistance-adjustment demonstration (16 of 31 countries have data)](phase-2-economic-model/README.md) |
 | 3 | `phase-3-environmental-surveillance` | One resistance map joining hospital, soil, water, food and livestock data | [Prototype v0.3.0 ([DOI 10.5281/zenodo.25809603](https://doi.org/10.5281/zenodo.25809603)) — EFSA/ECDC Salmonella and E. coli (human, animal, imported meat) and Munk 2022 sewage metagenomics, harmonized](phase-3-environmental-surveillance/README.md) |
 | 4 | `phase-4-resistance-clock` | Annual country-level resistance index with accountability tied to it | [Prototype v0.4.0 ([DOI 10.5281/zenodo.25856701](https://doi.org/10.5281/zenodo.25856701)): annual country resistance index for 23 countries 1999–2019 and a trend clock that does not beat a naive baseline](phase-4-resistance-clock/README.md) |
-| 5 | `phase-5-living-amp-pipeline` | Continuous screening of every published AMP against current resistance profiles | Shortlist built (v0.5.0); refresh not built |
+| 5 | `phase-5-living-amp-pipeline` | Screening of published AMPs against current resistance profiles (refresh not built yet) | Shortlist built (v0.5.0); refresh not built |
 
 All outputs are shortlists and scenarios for expert review, not clinical or policy recommendations.
 

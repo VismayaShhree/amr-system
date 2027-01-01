@@ -2,15 +2,15 @@
 
 ## Purpose
 
-This phase ranks every published antimicrobial peptide (AMP) by potency against
-five drug-resistant priority pathogens, then filters by hemolysis safety, to give
-labs a shortlist of candidates worth testing.
+This phase ranks published peptides in DRAMP 4.0 and APD that have a usable MIC
+by potency against five drug-resistant priority pathogens, then filters by hemolysis
+safety, to give labs a shortlist of candidates worth testing.
 
 Thousands of AMPs appear in the literature, but most are never followed up. This
 pipeline cross-references existing published MIC and hemolysis data to identify
-the minority that are both potent and likely safe — without generating new
-experimental data. Labs can use the shortlist to decide what to test next instead
-of scanning hundreds of papers by hand.
+the minority that are both potent and with no hemolysis signal in human red blood
+cells, without generating new experimental data. Labs can use the shortlist to decide
+what to test next instead of scanning hundreds of papers by hand.
 
 ## Status
 
@@ -53,15 +53,17 @@ from shortlist). Uncl(data) = hemolysis data exist but no qualifying point or HC
 
 ### Shortlist
 
-183 of 955 tier A+B peptides reach the shortlist (human RBC, Selective or Probable).
+183 peptide-pathogen pairs out of 955 (124 distinct peptide sequences out of 688),
+because the same peptide can qualify for more than one pathogen.
 
-| Pathogen | Shortlist | Non-human RBC (excluded) |
-|----------|-----------|--------------------------|
-| *A. baumannii* | 22 | 1 |
-| *E. coli* | 104 | 16 |
-| *K. pneumoniae* | 7 | 7 |
-| *N. gonorrhoeae* | 0 | 0 |
-| *S. enterica* | 50 | 4 |
+| Pathogen | Shortlist pairs | Distinct sequences | Non-human RBC (excluded) |
+|----------|-----------------|--------------------|--------------------------|
+| *A. baumannii* | 22 | 22 | 1 |
+| *E. coli* | 104 | 104 | 16 |
+| *K. pneumoniae* | 7 | 7 | 7 |
+| *N. gonorrhoeae* | 0 | 0 | 0 |
+| *S. enterica* | 50 | 50 | 4 |
+| **Total** | **183** | **124** | **28** |
 
 Full ranked lists are in `data/report_peptides.md` (gitignored; regenerate with
 `python score.py`).
