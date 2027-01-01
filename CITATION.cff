@@ -10,6 +10,19 @@ authors:
 version: 0.4.0
 date-released: 2026-12-31
 license: MIT
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25797577
+    description: "Version v0.1.0"
+  - type: doi
+    value: 10.5281/zenodo.25809575
+    description: "Version v0.2.0"
+  - type: doi
+    value: 10.5281/zenodo.25809603
+    description: "Version v0.3.0"
+  - type: doi
+    value: 10.5281/zenodo.25856701
+    description: "Version v0.4.0"
 keywords:
   - antimicrobial resistance
   - antimicrobial peptides

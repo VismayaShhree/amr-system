@@ -4,11 +4,9 @@
 
 Phase 4 produces two outputs from the same underlying data:
 
-1. **Annual country resistance index** — a transparent, country-level summary of percent non-susceptible (I+R) per pathogen, aggregated to a single index value per country per year.
+1. **Annual country resistance index** — a country-level summary of percent non-susceptible (I+R) per pathogen, aggregated to a single index value per country per year. The index is a tracking number: it shows where a country stands and how that has changed over time.
 
-2. **Resistance clock** — per (country, pathogen, antibiotic) combination, a trend fit estimating how many years remain until non-susceptibility crosses a stated threshold.
-
-The goal is to give policymakers a number they can track annually and a forward-looking signal they can act on before a threshold is crossed.
+2. **Resistance clock** — per (country, pathogen, antibiotic) combination, a logistic trend fit that projects when non-susceptibility would cross a stated threshold if the past trend continued. The clock is a demonstration only: back-testing shows it does not beat a last-value naive baseline at any tested horizon (3, 5, or 8 years). Projected crossing years and their uncertainty ranges should not be used as actionable forecasts.
 
 ## Status
 
