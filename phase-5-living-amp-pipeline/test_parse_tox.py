@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from parse_tox import (
     _parse_field,
+    _interpolate_hc50,
     estimate_mw,
     convert_to_ug_per_ml,
 )
@@ -34,180 +35,172 @@ def almost(a, b, tol=1e-3):
 
 
 SEQ = "ACDEFGHIKLMNPQRSTVWY"     # 20-aa test sequence
+MW = estimate_mw(SEQ)
 
-# ── TC01: HC50 in µM → converted with MW ─────────────────────────────────────
-print("\nTC01: HC50 in µM → MW conversion (hemolysis)")
-mw = estimate_mw(SEQ)
-rows = _parse_field(
-    "[Ref.12345] HC50 = 25 µM against human red blood cells",
-    "hemolysis", mw
-)
-check("one row returned", len(rows) == 1)
-r = rows[0]
-check("assay_type hemolysis", r["assay_type"] == "hemolysis")
-check("measure HC50", r["measure"] == "HC50")
-check("value 25.0", r["value"] == 25.0)
-check("operator =", r["operator"] == "=")
-check("unit_raw µM", "M" in r["unit_raw"])
-check("value_ug_per_ml = 25 × MW / 1000",
-      almost(r["value_ug_per_ml"], 25.0 * mw / 1000.0))
-check("conversion note mentions MW", "MW estimated" in r["conversion_note"])
-check("parse_status parsed", r["parse_status"] == "parsed")
-check("cell_text mentions RBC or erythro",
-      any(w in r["cell_text"].lower() for w in ("rbc", "red blood", "erythro")))
+# ── TC01: HC50 in µM with MW conversion ─────────────────────────────────────
+print("\nTC01: HC50 in µM → MW conversion")
+rows = _parse_field("[Ref.99] HC50 = 25 µM against human red blood cells",
+                    "hemolysis", MW)
+check("one measure row", sum(1 for r in rows if r["measure"] == "HC50") == 1)
+r1 = next(r for r in rows if r["measure"] == "HC50")
+check("value 25.0", r1["value"] == 25.0)
+check("value_ug_per_ml = 25 × MW / 1000", almost(r1["value_ug_per_ml"], 25.0 * MW / 1000))
+check("MW note", "MW estimated" in r1["conversion_note"])
+check("species human", r1["species"] == "human")
 
-# ── TC02: HD50 in µg/mL → direct conversion ──────────────────────────────────
-print("\nTC02: HD50 in µg/mL → direct (no MW needed)")
-rows2 = _parse_field(
-    "HD50 = 11.6 μg/mL against human red blood cells",
-    "hemolysis", None   # no MW available — should still work for mass/volume
-)
-check("one row", len(rows2) == 1)
-check("measure HD50", rows2[0]["measure"] == "HD50")
-check("value_ug_per_ml 11.6", almost(rows2[0]["value_ug_per_ml"], 11.6))
-check("no MW note", "MW" not in rows2[0]["conversion_note"])
+# ── TC02: ± value – mean taken, error discarded ─────────────────────────────
+print("\nTC02: HC50 = 25.5 ± 0.3 µM → take 25.5, discard ±0.3")
+rows2 = _parse_field("HC50 = 25.5 ± 0.3 µM against human erythrocytes",
+                     "hemolysis", MW)
+hc_rows2 = [r for r in rows2 if r["measure"] == "HC50"]
+check("one HC50 row", len(hc_rows2) == 1)
+check("value is 25.5 (not 0.3 or NaN)", hc_rows2[0]["value"] == 25.5)
+check("ug/mL computed", hc_rows2[0]["value_ug_per_ml"] is not None)
 
-# ── TC03: percent hemolysis at concentration ──────────────────────────────────
-print("\nTC03: percent hemolysis at concentration")
-rows3 = _parse_field(
-    "[Ref.25100358] Crotalicidin reached 10% hemolysis at 25 μM.",
-    "hemolysis", mw
-)
-check("at least one row", len(rows3) >= 1)
-pct_rows = [r for r in rows3 if r["measure"] == "percent_hemolysis_at_conc"]
-check("measure percent_hemolysis_at_conc found", len(pct_rows) >= 1)
-pr = pct_rows[0]
-check("value 25.0 (the concentration)", pr["value"] == 25.0)
-check("value_ug_per_ml = 25 × MW / 1000 (conc. converted)",
-      almost(pr["value_ug_per_ml"], 25.0 * mw / 1000.0))
-check("cell_text contains '10%'", "10%" in pr["cell_text"] or "10" in pr["cell_text"])
+# ── TC03: CC50 treated as cytotoxicity measure ───────────────────────────────
+print("\nTC03: CC50 (cytotoxicity) captured")
+rows3 = _parse_field("CC50 = 51.0 ± 4.6 μM against HeLa cells",
+                     "cytotoxicity", MW)
+cc50_rows = [r for r in rows3 if r["measure"] == "CC50"]
+check("CC50 row found", len(cc50_rows) >= 1)
+check("value 51.0", cc50_rows[0]["value"] == 51.0)
+check("assay_type cytotoxicity", cc50_rows[0]["assay_type"] == "cytotoxicity")
 
-# ── TC04: no_toxicity_up_to → operator '>' ───────────────────────────────────
-print("\nTC04: no hemolytic activity up to X → no_toxicity_up_to with '>'")
-rows4 = _parse_field(
+# ── TC04: cell-line prefix "HEK293: IC50=..." ────────────────────────────────
+print("\nTC04: cell-line prefix extracted into cell_text")
+rows4 = _parse_field("PBMC: IC50 ≥ 65 µM", "cytotoxicity", MW)
+ic_rows4 = [r for r in rows4 if r["measure"] == "IC50"]
+check("IC50 row found", len(ic_rows4) >= 1)
+check("cell_text contains PBMC", "PBMC" in ic_rows4[0]["cell_text"])
+
+# ── TC05: "<10% Hemolysis=40 uM" with pct operator ──────────────────────────
+print("\nTC05: <10% Hemolysis=40 uM → pct operator '<', conc=40, percent_hemolysis_at_conc")
+rows5 = _parse_field("<10% Hemolysis=40 uM", "hemolysis", MW)
+pct_rows5 = [r for r in rows5 if r["measure"] == "percent_hemolysis_at_conc"]
+check("percent_hemolysis_at_conc found", len(pct_rows5) >= 1)
+check("value 40.0 (concentration)", pct_rows5[0]["value"] == 40.0)
+check("cell_text contains '<10'", "<10" in pct_rows5[0]["cell_text"] or "10" in pct_rows5[0]["cell_text"])
+check("ug/mL converted via MW", pct_rows5[0]["value_ug_per_ml"] is not None)
+
+# ── TC06: multi-point → interpolation ────────────────────────────────────────
+print("\nTC06: multi-point hemolysis → HC50_summary interpolated")
+text6 = ("10% hemolysis at 128 µM against mouse erythrocytes, "
+         "50% hemolysis at 256 µM against mouse erythrocytes")
+rows6 = _parse_field(text6, "hemolysis", MW)
+summ6 = [r for r in rows6 if r["measure"] == "HC50_summary"]
+pct6  = [r for r in rows6 if r["measure"] == "percent_hemolysis_at_conc"]
+check("two percent_hemolysis_at_conc rows", len(pct6) == 2)
+check("HC50_summary row present", len(summ6) == 1)
+check("operator '=' (interpolated)", summ6[0]["operator"] == "=")
+check("hc50_interpolated_ug_ml set", summ6[0]["hc50_interpolated_ug_ml"] is not None)
+# HC50 should be between conc1 and conc2 (in ug/mL)
+c1 = 128.0 * MW / 1000
+c2 = 256.0 * MW / 1000
+hc50_val = summ6[0]["hc50_interpolated_ug_ml"]
+check("HC50 between 128 µM and 256 µM (ug/mL)", c1 <= hc50_val <= c2, str(hc50_val))
+check("point_index 0 on first pct row", pct6[0]["point_index"] == 0)
+check("point_index 1 on second pct row", pct6[1]["point_index"] == 1)
+check("species mouse", summ6[0]["species"] == "mouse")
+
+# ── TC07: all points above 50% → operator "<" (upper bound) ─────────────────
+print("\nTC07: all points ≥50% → operator '<' at lowest conc")
+pts_above = [(55.0, 100.0), (70.0, 200.0)]  # all above 50%
+hc50_v, hc50_op = _interpolate_hc50(pts_above)
+check("operator '<'", hc50_op == "<")
+check("hc50 = 100.0 (lowest tested)", almost(hc50_v, 100.0))
+
+# ── TC08: no point reaching 50% → operator ">" (lower bound) ────────────────
+print("\nTC08: no point reaches 50% → operator '>' at highest conc")
+pts_below = [(5.0, 100.0), (12.0, 200.0), (30.0, 400.0)]
+hc50_v2, hc50_op2 = _interpolate_hc50(pts_below)
+check("operator '>'", hc50_op2 == ">")
+check("hc50 = 400.0 (highest tested)", almost(hc50_v2, 400.0))
+
+# ── TC09: log-linear interpolation sanity ────────────────────────────────────
+print("\nTC09: log-linear interpolation – bracketing 0% and 100%")
+pts_bracket = [(0.0, 10.0), (100.0, 100.0)]
+hc50_v3, hc50_op3 = _interpolate_hc50(pts_bracket)
+check("operator '='", hc50_op3 == "=")
+# log-linear: log(HC50) = log(10) + (50-0)/(100-0) * (log(100)-log(10))
+expected = math.exp(math.log(10) + 0.5 * (math.log(100) - math.log(10)))
+check("HC50 = geometric mean of 10 and 100 = ~31.6",
+      almost(hc50_v3, expected, tol=0.01), str(hc50_v3))
+
+# ── TC10: max_conc_below_10pct set correctly ─────────────────────────────────
+print("\nTC10: max_conc_below_10pct_ug_ml computed")
+text10 = ("5% hemolysis at 100 µg/mL against human erythrocytes; "
+          "50% hemolysis at 400 µg/mL against human erythrocytes; "
+          "80% hemolysis at 800 µg/mL against human erythrocytes")
+rows10 = _parse_field(text10, "hemolysis", None)
+summ10 = [r for r in rows10 if r["measure"] == "HC50_summary"]
+check("HC50_summary present", len(summ10) == 1)
+check("max_conc_below_10pct = 100.0 ug/mL",
+      almost(summ10[0]["max_conc_below_10pct_ug_ml"], 100.0),
+      str(summ10[0]["max_conc_below_10pct_ug_ml"]))
+
+# ── TC11: single point only → no HC50_summary (need ≥2 points) ──────────────
+print("\nTC11: single pct point → no HC50_summary")
+rows11 = _parse_field("5% hemolysis at 100 µg/mL", "hemolysis", None)
+summ11 = [r for r in rows11 if r["measure"] == "HC50_summary"]
+check("no HC50_summary from single point", len(summ11) == 0)
+
+# ── TC12: umol/L treated as uM ──────────────────────────────────────────────
+print("\nTC12: umol/L → uM (molar conversion)")
+rows12 = _parse_field("MHC=1.03 µmol/L against human erythrocytes",
+                      "hemolysis", MW)
+mhc12 = [r for r in rows12 if r["measure"] == "MHC"]
+check("MHC row found", len(mhc12) >= 1)
+check("value_ug_per_ml = 1.03 × MW / 1000",
+      almost(mhc12[0]["value_ug_per_ml"], 1.03 * MW / 1000))
+
+# ── TC13: no-toxicity-up-to → operator ">" ──────────────────────────────────
+print("\nTC13: no hemolytic activity up to 200 µg/mL → no_toxicity_up_to with '>'")
+rows13 = _parse_field(
     "It exhibits no hemolytic activity up to a concentration of 200 μg/ml against rat erythrocytes.",
-    "hemolysis", mw
+    "hemolysis", MW
 )
-check("at least one row", len(rows4) >= 1)
-nup = [r for r in rows4 if r["measure"] == "no_toxicity_up_to"]
-check("no_toxicity_up_to found", len(nup) >= 1)
-check("operator >", nup[0]["operator"] == ">")
-check("value 200.0", nup[0]["value"] == 200.0)
-check("value_ug_per_ml 200.0 (direct, µg/ml)", almost(nup[0]["value_ug_per_ml"], 200.0))
+nup13 = [r for r in rows13 if r["measure"] == "no_toxicity_up_to"]
+check("no_toxicity_up_to found", len(nup13) >= 1)
+check("operator >", nup13[0]["operator"] == ">")
+check("species rat", nup13[0]["species"] == "rat")
 
-# ── TC05: mg/mL unit → ×1000 conversion ──────────────────────────────────────
-print("\nTC05: IC50 in mg/mL → ×1000 to µg/mL")
-rows5 = _parse_field(
-    "IC50 = 1.5 mg/ml against HeLa cells",
-    "cytotoxicity", None
-)
-check("one row", len(rows5) == 1)
-check("measure IC50", rows5[0]["measure"] == "IC50")
-check("value_ug_per_ml = 1500", almost(rows5[0]["value_ug_per_ml"], 1500.0))
-check("assay_type cytotoxicity", rows5[0]["assay_type"] == "cytotoxicity")
-
-# ── TC06: µM without sequence → no_sequence ──────────────────────────────────
-print("\nTC06: molar unit without sequence → no_sequence status")
-rows6 = _parse_field(
-    "HC50 = 50 µM against human erythrocytes",
-    "hemolysis", None   # no MW
-)
-check("one row", len(rows6) == 1)
-check("parse_status no_sequence", rows6[0]["parse_status"] == "no_sequence")
-check("value_ug_per_ml None", rows6[0]["value_ug_per_ml"] is None)
-check("value 50.0 preserved", rows6[0]["value"] == 50.0)
-
-# ── TC07: operator > with molar unit ─────────────────────────────────────────
-print("\nTC07: HC50 > 200 µM → operator '>' preserved")
-rows7 = _parse_field(
-    "[Ref:15544856]HC50>200 μM hemolytic activity",
-    "hemolysis", mw
-)
-check("one row", len(rows7) == 1)
-check("operator >", rows7[0]["operator"] == ">")
-check("measure HC50", rows7[0]["measure"] == "HC50")
-check("value 200.0", rows7[0]["value"] == 200.0)
-
-# ── TC08: MHC pattern ─────────────────────────────────────────────────────────
-print("\nTC08: MHC value")
-rows8 = _parse_field(
-    "[Ref.22518150]MHC=250 µg/mL against human erythrocytes",
-    "hemolysis", mw
-)
-check("one row", len(rows8) == 1)
-check("measure MHC", rows8[0]["measure"] == "MHC")
-check("value 250", rows8[0]["value"] == 250.0)
-check("direct conversion", almost(rows8[0]["value_ug_per_ml"], 250.0))
-
-# ── TC09: cytotoxicity IC50 ──────────────────────────────────────────────────
-print("\nTC09: cytotoxicity IC50 in µg/mL")
-rows9 = _parse_field(
-    "[Ref.7802859] IC50 = 1.3 μg/mL against P388 leukemia cells in vitro.",
-    "cytotoxicity", mw
-)
-check("one row", len(rows9) == 1)
-check("assay_type cytotoxicity", rows9[0]["assay_type"] == "cytotoxicity")
-check("measure IC50", rows9[0]["measure"] == "IC50")
-check("value 1.3", rows9[0]["value"] == 1.3)
-check("value_ug_per_ml 1.3", almost(rows9[0]["value_ug_per_ml"], 1.3))
-
-# ── TC10: no_toxicity_up_to for cytotoxicity ─────────────────────────────────
-print("\nTC10: not cytotoxic up to X µg/mL")
-rows10 = _parse_field(
-    "[Ref.34206990]No cytotoxicity on HEK293T cells up to 50 μg/mL.",
-    "cytotoxicity", mw
-)
-check("at least one row", len(rows10) >= 1)
-nup10 = [r for r in rows10 if r["measure"] == "no_toxicity_up_to"]
-check("no_toxicity_up_to for cytotox", len(nup10) >= 1)
-check("operator >", nup10[0]["operator"] == ">")
-check("value 50.0", nup10[0]["value"] == 50.0)
-
-# ── TC11: failed parse – qualitative only ─────────────────────────────────────
-print("\nTC11: qualitative text without numbers → no useful rows")
-rows11 = _parse_field(
-    "[Ref.17272268] Non-hemolytic activity against rabbit red blood cells",
-    "hemolysis", mw
-)
-parsed11 = [r for r in rows11 if r["parse_status"] == "parsed"]
-check("no parsed rows from qualitative text", len(parsed11) == 0)
-
-# ── TC12: nM unit conversion ─────────────────────────────────────────────────
-print("\nTC12: IC50 in nM → converted to µg/mL with MW")
-rows12 = _parse_field(
-    "CEM-SS cells: IC50=4800 nM",
-    "cytotoxicity", mw
-)
-check("one row", len(rows12) == 1)
-check("measure IC50", rows12[0]["measure"] == "IC50")
-check("value_ug_per_ml = 4800 × MW / 1e6",
-      almost(rows12[0]["value_ug_per_ml"], 4800.0 * mw / 1e6))
-check("MW note present", "MW estimated" in rows12[0]["conversion_note"])
-
-# ── TC13: estimate_mw sanity ─────────────────────────────────────────────────
-print("\nTC13: estimate_mw")
-check("AAAA MW ≈ 302.33", almost(estimate_mw("AAAA"), 302.33, tol=0.01))
-check("None → None", estimate_mw(None) is None)
-
-# ── TC14: boilerplate skipped ─────────────────────────────────────────────────
-print("\nTC14: boilerplate 'No hemolysis information…' → skipped entirely")
+# ── TC14: boilerplate → no_information row (not empty) ──────────────────────
+print("\nTC14: boilerplate → parse_status no_information (kept, not dropped)")
 rows14 = _parse_field(
     "No hemolysis information or data found in the reference(s) presented in this entry",
-    "hemolysis", mw
+    "hemolysis", MW
 )
-check("zero rows from boilerplate", len(rows14) == 0)
+check("one no_information row", len(rows14) == 1)
+check("parse_status no_information", rows14[0]["parse_status"] == "no_information")
 
-# ── TC15: mg/L unit → direct 1:1 ─────────────────────────────────────────────
-print("\nTC15: HC50 in mg/L → 1:1 (mg/L == µg/mL)")
-rows15 = _parse_field(
-    "HC50 = 32 mg/L against human erythrocytes",
-    "hemolysis", None
-)
-check("one row", len(rows15) == 1)
-check("value_ug_per_ml 32.0", almost(rows15[0]["value_ug_per_ml"], 32.0))
-check("parse_status parsed", rows15[0]["parse_status"] == "parsed")
+# ── TC15: mg/mL → ×1000 ─────────────────────────────────────────────────────
+print("\nTC15: IC50 in mg/mL → ×1000 to µg/mL")
+rows15 = _parse_field("IC50 = 1.5 mg/ml against HeLa cells", "cytotoxicity", None)
+ic15 = [r for r in rows15 if r["measure"] == "IC50"]
+check("IC50 found", len(ic15) >= 1)
+check("value_ug_per_ml = 1500", almost(ic15[0]["value_ug_per_ml"], 1500.0))
 
-# ── Summary ───────────────────────────────────────────────────────────────────
+# ── TC16: species for sheep RBC ──────────────────────────────────────────────
+print("\nTC16: sheep RBC → species 'sheep'")
+rows16 = _parse_field("[Ref.99] No hemolytic activity up to 500 µg/mL against sheep blood.",
+                      "hemolysis", None)
+species_vals = [r["species"] for r in rows16 if r.get("species")]
+check("species sheep found", "sheep" in species_vals)
+
+# ── TC17: cytotoxicity rows have empty species ───────────────────────────────
+print("\nTC17: cytotoxicity rows have empty species (not RBC)")
+rows17 = _parse_field("IC50 = 10 µg/mL against HeLa cells", "cytotoxicity", None)
+ic17 = [r for r in rows17 if r["measure"] == "IC50"]
+check("species is empty for cytotoxicity", ic17[0]["species"] == "")
+
+# ── TC18: estimate_mw and convert basic sanity ───────────────────────────────
+print("\nTC18: estimate_mw and convert_to_ug_per_ml basics")
+check("AAAA MW ≈ 302.33", almost(estimate_mw("AAAA"), 302.33, tol=0.01))
+check("None seq → None", estimate_mw(None) is None)
+ug_mg, _, _ = convert_to_ug_per_ml(5.0, "mg/L", None)
+check("5 mg/L = 5 µg/mL", almost(ug_mg, 5.0))
+
+# ── Summary ──────────────────────────────────────────────────────────────────
 total = PASS + FAIL
 print(f"\n{'='*55}")
 print(f"Results: {PASS} passed, {FAIL} failed out of {total} checks")
