@@ -4,47 +4,103 @@
 
 Phase 4 produces two outputs from the same underlying data:
 
-1. **Annual country resistance index** — a transparent, country-level summary of percent resistance per pathogen, aggregated to a single index value per country per year. The method is the same as the index in `phase-2-economic-model/need_adjust.py`: a simple average of per-pathogen pooled resistance rates, with a 5,000-isolate minimum for a country to receive a primary (non-imputed) value.
+1. **Annual country resistance index** — a transparent, country-level summary of percent non-susceptible (I+R) per pathogen, aggregated to a single index value per country per year.
 
-2. **Resistance clock** — per bug-drug-country combination, a trend fit over available years that estimates how many years remain until resistance crosses a stated threshold. The threshold value and the minimum number of years required to fit the trend are open design choices (see Open Questions).
+2. **Resistance clock** — per (country, pathogen, antibiotic) combination, a trend fit estimating how many years remain until non-susceptibility crosses a stated threshold.
 
 The goal is to give policymakers a number they can track annually and a forward-looking signal they can act on before a threshold is crossed.
 
 ## Status
 
-Planning
+Prototype
 
 ---
 
-## Draft Definitions
+## Implementation
 
-> **This section is a draft.** Nothing here is final. All quantities, thresholds, and rules are placeholders subject to change once open questions are resolved.
+### Data source
 
-### Index (annual country resistance score)
+`data/raw/summary_AMR_filtered.csv` (Zenodo 14224680; Emons, Blanquart, Lehtinen; third-party copy of ECDC TESSy data). Measure throughout: **% non-susceptible (intermediate + resistant)** = `N_I_R / N`. Never R-only.
 
-- For each country and year, compute the pooled percent resistance per pathogen across qualifying antibiotic-country pairs.
-- Qualifying pairs: `total_isolates >= 100` within the year (consistent with Phase 2 filtering).
-- Country-level index: simple average of per-pathogen rates (not a global ratio of all resistant / all tested).
-- Countries with fewer than 5,000 total isolates over the qualifying pairs are flagged as imputed and excluded from primary rankings.
-- Method is intentionally identical to `phase-2-economic-model/need_adjust.py` lines 42–126 so the two phases share a common reference figure.
+### Index (`index.py` → `data/resistance_index.csv`)
 
-### Clock (years to threshold)
+Per country-year:
 
-- For each (country, pathogen, antibiotic) triple with at least *N* years of data (N is an open choice), fit a linear trend to percent_resistant over time.
-- Extrapolate to find the year when the fitted line crosses a stated threshold *T* (T is an open choice; candidate values include 50%, 25%, and clinical breakpoints).
-- Report: current percent, trend slope per year, estimated years to threshold, and a confidence flag based on year count and R².
-- Combinations with flat or declining trends report "not approaching threshold".
-- No clock value is produced for combinations with fewer than *N* years of data.
+1. For each pathogen, collect all antibiotic rows with `N >= 30`. Average `N_I_R / N` across antibiotics (require ≥ 2 antibiotics per pathogen-year).
+2. Average the per-pathogen rates (require ≥ 3 pathogens per country-year). This is the index, expressed as percent non-susceptible.
+
+**Departures from `phase-2-economic-model/need_adjust.py`:**
+
+| Aspect | Phase 2 | Phase 4 |
+|--------|---------|---------|
+| Measure | R-only (resistant_count / total_isolates) | I+R non-susceptible (N_I_R / N) |
+| Temporal | Pooled 2017–2020 | Annual (one index per year) |
+| Row filter | total_isolates ≥ 100 | N ≥ 30 |
+| Per-pathogen rate | Pooled: sum(res) / sum(tot) | Averaged: mean(N_I_R/N) per antibiotic |
+| Antibiotic inclusion | Qualifying pairs with ≥ 15 countries | Any antibiotic with N ≥ 30 |
+| Pathogen requirement | None (uses whatever qualifying pairs exist) | ≥ 3 pathogens per country-year |
+| Country minimum | 5,000 total isolates (imputation flag) | None |
+
+### Clock (`clock.py` → `data/clock.csv`)
+
+For each (country, pathogen, antibiotic) series with at least 8 qualifying years (N ≥ 30):
+
+- Fit binomial GLM, logit link, year as predictor, weights = N (IRLS, pure Python/stdlib).
+- Apply quasi-binomial dispersion: φ = max(1, Pearson χ²/df). CI on slope widened by √φ when φ > 1.
+- `slope_per_year`, `slope_ci_low`, `slope_ci_high` are on the **logit scale** (logit-units per year), not the probability scale. A logit-scale slope of +0.05 means roughly +5 percentage points per year at 50% non-susceptible.
+
+**Thresholds:** 25% and 50% non-susceptible.
+
+**Status assignment (exactly one per series × threshold):**
+
+| Status | Condition | `year` column |
+|--------|-----------|---------------|
+| `already_crossed` | Pooled last-3 observed years ≥ threshold | First observed year at/above threshold |
+| `no_upward_trend` | 95% CI of logit-scale slope includes zero or is negative | — |
+| `projected` | Upward slope CI, projected crossing ≤ last year + 50 | Projected crossing year (95% CI from delta method) |
+| `beyond_horizon` | Upward slope CI, projected crossing > last year + 50 | Projected crossing year (95% CI) |
 
 ---
 
-## Open Questions
+## Results
 
-- **Which threshold?** The clock needs a single resistance percentage as the alarm level. Candidates: 25% (early warning), 50% (majority resistant), or drug-class-specific clinical breakpoints. This is a policy design question left for later.
-- **How many years are enough?** With only 4 years available in the current data (2017–2020), all trend fits are extrapolations over a very short baseline. The minimum year count *N* required before fitting is unresolved. Even N=3 leaves one degree of freedom for a linear fit.
-- **Accountability design** — who publishes the index, how often, and what triggers a formal policy response — is a policy design question left for later and outside the scope of this phase.
-- **Specimen pooling** — the resistance table has multiple rows per (country, pathogen, antibiotic, year) when multiple specimen types are present. The correct pooling rule (sum isolates, then recompute percent; or average rates; or restrict to a single specimen type) is unresolved.
-- **Index extrapolation vs. clock** — the index is backward-looking (what resistance was); the clock is forward-looking (when it will cross a threshold). The relationship between them, and whether a single threshold applies across all pathogens, is an open design question.
+### Index
+
+- 357 country-year rows; 23 countries; years 1999–2019.
+- Index range: **3.20%–44.55%** mean % non-susceptible (I+R).
+- Chart: `data/index_over_time.png` (8 countries: Greece, Italy, Poland, Spain, France, United Kingdom, Germany, Sweden — chosen to span the full resistance range).
+
+### Clock
+
+| Status | 25% threshold | 50% threshold |
+|--------|:---:|:---:|
+| already_crossed | 223 | 100 |
+| no_upward_trend | 349 | 412 |
+| projected | 130 | 176 |
+| beyond_horizon | 4 | 18 |
+
+Chart: `data/clock_status.png`.
+
+### Back-test (train ≤ 2014, predict 2019)
+
+- Series tested: 550 (with ≥ 6 qualifying years up to 2014 and observed 2019 value).
+- Coverage of observed 2019 value inside 95% CI: **48.9%** — well below 95%.
+  The CI is for the model-predicted mean fraction, not a full prediction interval (which would also include binomial observation noise). Extrapolating ~5 years ahead inflates true uncertainty beyond what the delta-method CI captures.
+- Mean absolute error at 2019: **8.53 percentage points**.
+- 25% threshold — series projected to cross by 2019: 136; actually crossed: 79 (58%). The 42% false-positive rate reflects over-projection from extrapolating short linear trends.
+
+---
+
+## Limitations
+
+1. **I+R, not R-only.** The non-susceptible fraction (intermediate + resistant) is higher than the resistant-only fraction. Numbers are not directly comparable to R-only surveillance reports.
+2. **Data ends 2019.** No information after 2019. The clock extrapolates forward from a baseline that is now at least 5 years old.
+3. **Inpatient invasive isolates only** (`patientType = INPAT`; bloodstream and CSF). Community or outpatient resistance is not captured.
+4. **Third-party copy of ECDC data, no stated licence.** Zenodo 14224680 is derived from ECDC TESSy data but is not an official ECDC release and carries no stated licence. Results should not be cited as official ECDC statistics.
+5. **Trend extrapolation is not a forecast.** The clock assumes the past linear trend on the logit scale continues unchanged. Resistance dynamics are non-linear; interventions, outbreaks, or policy changes can break the trend at any time.
+6. **Thresholds are a policy choice.** The 25% and 50% thresholds used here have no clinical or regulatory basis beyond being round numbers. Any actionable threshold requires expert and policy input.
+7. **"Accountability" not built.** Who publishes the index, on what schedule, and what triggers a formal response are policy design questions outside the scope of this phase.
+8. **Back-test coverage is 49%, not 95%.** The logit-scale CI captures parameter uncertainty in the model mean but not the full predictive uncertainty over a 5-year extrapolation horizon.
 
 ---
 
@@ -52,9 +108,7 @@ Planning
 
 Data run on: 2026-12-31. All numbers are read-only queries; the database was not modified.
 
-**Year range:** 2017–2020 (4 years total).
-
-**Coverage summary:**
+**Year range (GLASS data):** 2017–2020 (4 years total).
 
 | Metric | Value |
 |--------|-------|
@@ -63,9 +117,9 @@ Data run on: 2026-12-31. All numbers are read-only queries; the database was not
 | Combinations with ≥ 4 distinct years | 810 |
 | Countries with ≥ 3 pathogen-drug pairs having ≥ 3 years | 32 |
 
-Note: The distribution is bimodal — combinations have either exactly 1 year (1,388) or exactly 4 years (810). No combination has 2 or 3 years. This likely reflects source-level aggregation: some datasets cover a single year while others span all four.
+Note: Distribution is bimodal — combinations have exactly 1 year (1,388) or exactly 4 years (810).
 
-**Top 15 combinations by total isolates** (all have 4 years of data; percent_resistant is isolate-weighted across specimens per year):
+**Top 15 combinations by total isolates** (all 4 years; % is isolate-weighted non-susceptible across specimens per year):
 
 | Country | Pathogen | Antibiotic | 2017 % | 2018 % | 2019 % | 2020 % | Total isolates |
 |---------|----------|------------|--------|--------|--------|--------|----------------|
@@ -85,12 +139,4 @@ Note: The distribution is bimodal — combinations have either exactly 1 year (1
 | United Kingdom | Escherichia coli | Ceftazidime | 12.12 | 14.05 | 10.86 | 10.00 | 918,217 |
 | Sweden | Escherichia coli | Ciprofloxacin | 11.78 | 12.30 | 11.12 | 10.68 | 836,059 |
 
-Full coverage table saved to `data/years_coverage.csv` (2,198 rows, columns: country, pathogen, antibiotic, n_years, total_isolates).
-
----
-
-## Next Steps (not started)
-
-- Resolve open questions above before writing any fitting or index code.
-- Decide specimen pooling rule.
-- Review SOURCES.md for additional country coverage beyond GLASS 2017–2020.
+Full coverage table: `data/years_coverage.csv` (2,198 rows: country, pathogen, antibiotic, n_years, total_isolates).
