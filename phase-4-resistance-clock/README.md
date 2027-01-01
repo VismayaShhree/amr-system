@@ -64,6 +64,8 @@ For each (country, pathogen, antibiotic) series with at least 8 qualifying years
 
 ## Results
 
+**The trend clock does not beat the naive baselines at any tested horizon. Treat the clock as a demonstration only, not a deployable forecasting tool.**
+
 ### Index
 
 - 357 country-year rows; 23 countries; years 1999–2019.
@@ -79,15 +81,48 @@ For each (country, pathogen, antibiotic) series with at least 8 qualifying years
 | projected | 130 | 176 |
 | beyond_horizon | 4 | 18 |
 
+Clock year CI columns in `data/clock.csv`:
+- `year_ci_low_raw` / `year_ci_high_raw` — original delta-method CI (model parameter uncertainty only).
+- `year_ci_low` / `year_ci_high` — calibrated CI, widened 2.65× (see Calibration below).
+
 Chart: `data/clock_status.png`.
 
-### Back-test (train ≤ 2014, predict 2019)
+### Back-test (predict 2019, three training horizons)
 
-- Series tested: 550 (with ≥ 6 qualifying years up to 2014 and observed 2019 value).
-- Coverage of observed 2019 value inside 95% CI: **48.9%** — well below 95%.
-  The CI is for the model-predicted mean fraction, not a full prediction interval (which would also include binomial observation noise). Extrapolating ~5 years ahead inflates true uncertainty beyond what the delta-method CI captures.
-- Mean absolute error at 2019: **8.53 percentage points**.
-- 25% threshold — series projected to cross by 2019: 136; actually crossed: 79 (58%). The 42% false-positive rate reflects over-projection from extrapolating short linear trends.
+The prediction interval (PI) combines model parameter uncertainty (delta method on logit scale) with quasi-binomial observation noise (`phi / (N × p̂ × (1−p̂))`). Even with binomial noise included, coverage is well below 95%.
+
+| Horizon | n | PI coverage | Trend MAE pp | Last-value MAE pp | Mean-3 MAE pp | Trend beats? |
+|---------|---|:-----------:|:---:|:---:|:---:|:---:|
+| train ≤ 2016 (3-yr gap) | 593 | 66.9% | 6.00 | 4.11 | 4.09 | No |
+| train ≤ 2014 (5-yr gap) | 550 | 61.8% | 8.53 | 4.63 | 4.44 | No |
+| train ≤ 2011 (8-yr gap) | 506 | 57.7% | 15.58 | 5.61 | 5.70 | No |
+
+The trend model's mean absolute error is roughly twice that of simply using the last observed value, at every horizon tested. Coverage falls as the gap grows: 66.9% at 3 years, 57.7% at 8 years.
+
+### 25% threshold hit rates (train ≤ 2014)
+
+Among series not already above 25% in the last 3 training years:
+
+| Rule | Predicted to cross | Actually crossed | Hit rate |
+|------|:-:|:-:|:-:|
+| Trend model (slope CI > 0) | 140 | 7 | 5% |
+| Naive "already rising" (last value > value 3yr ago) | 200 | 13 | 6% |
+
+Both rules have near-zero hit rates and are essentially equivalent. Neither is useful for predicting threshold crossings at this horizon.
+
+### Calibration
+
+Calibration is from the train ≤ 2014 back-test on 1999–2019 data and is an approximation. Do not treat the calibrated intervals as verified out-of-sample.
+
+- k (95th percentile of |z_i|, continuity-corrected) = **5.184**
+- Widening factor = k / Z₉₅ = **2.65×**
+- Calibrated PI coverage at k = **95.1%** (target: ~95%)
+
+The calibrated half-width (k × se_total) is applied to the clock's crossing-year CI. The CI for the crossing year is derived from model parameter uncertainty only (not binomial noise), so the calibration is carried over as an approximation.
+
+### What the uncertainty ranges mean
+
+The `year_ci_low` / `year_ci_high` columns in `clock.csv` are empirically calibrated intervals. They represent the range within which the true crossing year might fall *if* the past trend continues linearly on the logit scale. They do not account for trend reversals, policy interventions, or data limitations. At the 5-year horizon, the model is no more accurate than holding last year's value constant.
 
 ---
 
@@ -98,9 +133,10 @@ Chart: `data/clock_status.png`.
 3. **Inpatient invasive isolates only** (`patientType = INPAT`; bloodstream and CSF). Community or outpatient resistance is not captured.
 4. **Third-party copy of ECDC data, no stated licence.** Zenodo 14224680 is derived from ECDC TESSy data but is not an official ECDC release and carries no stated licence. Results should not be cited as official ECDC statistics.
 5. **Trend extrapolation is not a forecast.** The clock assumes the past linear trend on the logit scale continues unchanged. Resistance dynamics are non-linear; interventions, outbreaks, or policy changes can break the trend at any time.
-6. **Thresholds are a policy choice.** The 25% and 50% thresholds used here have no clinical or regulatory basis beyond being round numbers. Any actionable threshold requires expert and policy input.
-7. **"Accountability" not built.** Who publishes the index, on what schedule, and what triggers a formal response are policy design questions outside the scope of this phase.
-8. **Back-test coverage is 49%, not 95%.** The logit-scale CI captures parameter uncertainty in the model mean but not the full predictive uncertainty over a 5-year extrapolation horizon.
+6. **The trend clock does not outperform the naive baseline.** MAE at 5 years is approximately twice that of the last-observed-value baseline. The clock is a demonstration of the methodology, not a deployable tool.
+7. **Calibration is an approximation.** The 2.65× CI widening is derived from a single backtest on historical data (1999–2019). It has not been validated on held-out datasets.
+8. **Thresholds are a policy choice.** The 25% and 50% thresholds used here have no clinical or regulatory basis beyond being round numbers. Any actionable threshold requires expert and policy input.
+9. **"Accountability" not built.** Who publishes the index, on what schedule, and what triggers a formal response are policy design questions outside the scope of this phase.
 
 ---
 

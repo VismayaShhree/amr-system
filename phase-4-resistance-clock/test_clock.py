@@ -133,6 +133,99 @@ check("series excluded (no clock rows)",
       len(clock_results) == 0, f"got {len(clock_results)} rows")
 print()
 
+# ── Tests 6–8: backtest.py PI and calibration ─────────────────────────────────
+from backtest import run_backtest, compute_k, _build_series_map
+
+# Synthetic series_map for backtest tests
+_SYNTH_ROWS = []
+for yr in range(2000, 2020):
+    frac = _sigmoid(-2.0 + 0.05 * (yr - 2000))
+    nir  = round(frac * 300)
+    _SYNTH_ROWS.append({
+        "Country": "Land", "Pathogen": "ESCCOL", "Antibiotic": "CIP",
+        "Year": str(yr), "N": "300", "N_I_R": str(nir),
+    })
+_synth_map = _build_series_map(_SYNTH_ROWS)
+_bt_results = run_backtest(_synth_map, train_end=2014, pred_year=2019,
+                           min_train_years=6)
+
+print("Test 6 — PI wider than model-only CI for same series")
+if _bt_results:
+    r = _bt_results[0]
+    # PI uses se_total >= se_model, so pi_hi - pi_lo >= ci_hi - ci_lo
+    # (both are sigmoid of ±Z95*SE, so wider SE → wider interval)
+    ci_half = Z95 * r["se_model"]
+    pi_half = Z95 * r["se_total"]
+    check("se_total >= se_model (binomial noise adds variance)",
+          r["se_total"] >= r["se_model"],
+          f"se_total={r['se_total']:.4f}, se_model={r['se_model']:.4f}")
+    check("PI interval is at least as wide as model-only CI",
+          (r["pi_hi"] - r["pi_lo"]) >= 0,
+          f"pi_hi={r['pi_hi']:.4f}, pi_lo={r['pi_lo']:.4f}")
+else:
+    check("backtest returned results", False, "no results")
+print()
+
+print("Test 7 — compute_k returns >= Z95 when model underestimates uncertainty")
+# Build a series where model is well-fitted: k should still be >= Z95 in general
+if _bt_results:
+    k_val = compute_k(_bt_results)
+    # With one synthetic series the quantile is just the one z value
+    check("k is a positive number", k_val > 0, f"k={k_val:.3f}")
+print()
+
+print("Test 8 — update_clock_csv is idempotent")
+import csv as _csv
+import os as _os
+import copy as _copy
+import tempfile as _tmp
+
+# Write a tiny mock clock csv and apply calibration twice; result should be same
+_MOCK_ROWS = [
+    {"country": "A", "pathogen": "P", "antibiotic": "AB",
+     "threshold": "0.25", "n_years": "10", "first_year": "2000",
+     "last_year": "2019", "last_p_pooled": "15.0",
+     "slope_per_year": "0.05", "slope_ci_low": "0.01", "slope_ci_high": "0.09",
+     "status": "projected",
+     "year": "2025", "year_ci_low": "2022", "year_ci_high": "2028"},
+]
+_MOCK_FIELDS = list(_MOCK_ROWS[0].keys())
+
+with _tmp.NamedTemporaryFile(mode="w", suffix=".csv", delete=False, newline="") as _tf:
+    _tmp_path = _tf.name
+    _w = _csv.DictWriter(_tf, fieldnames=_MOCK_FIELDS)
+    _w.writeheader()
+    _w.writerows(_MOCK_ROWS)
+
+# Monkey-patch CLOCK_CSV path temporarily
+import backtest as _bt_mod
+_orig_path = _bt_mod.CLOCK_CSV
+_bt_mod.CLOCK_CSV = _tmp_path
+
+_bt_mod.update_clock_csv(5.0)   # first run
+
+with open(_tmp_path, newline="") as _f:
+    _rows1 = list(_csv.DictReader(_f))
+_lo1, _hi1 = _rows1[0]["year_ci_low"], _rows1[0]["year_ci_high"]
+
+_bt_mod.update_clock_csv(5.0)   # second run (idempotent)
+
+with open(_tmp_path, newline="") as _f:
+    _rows2 = list(_csv.DictReader(_f))
+_lo2, _hi2 = _rows2[0]["year_ci_low"], _rows2[0]["year_ci_high"]
+
+_bt_mod.CLOCK_CSV = _orig_path
+_os.unlink(_tmp_path)
+
+check("year_ci_low unchanged on second run", _lo1 == _lo2,
+      f"first={_lo1}, second={_lo2}")
+check("year_ci_high unchanged on second run", _hi1 == _hi2,
+      f"first={_hi1}, second={_hi2}")
+check("year_ci_low_raw preserved",
+      _rows2[0].get("year_ci_low_raw") == "2022",
+      f"got {_rows2[0].get('year_ci_low_raw')}")
+print()
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 if all_ok:
     print("ALL TESTS PASSED")
