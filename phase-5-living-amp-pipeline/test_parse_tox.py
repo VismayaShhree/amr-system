@@ -200,6 +200,29 @@ check("None seq → None", estimate_mw(None) is None)
 ug_mg, _, _ = convert_to_ug_per_ml(5.0, "mg/L", None)
 check("5 mg/L = 5 µg/mL", almost(ug_mg, 5.0))
 
+# ── TC19: mean value taken from "N ± err% hemolysis at CONC UNIT" ─────────
+print("\nTC19: 32 ± 7% hemolytic activity at 50 ug/ml → mean 32%, not error 7%")
+rows19 = _parse_field(
+    "[Ref.19716842]32 ± 7% hemolytic activity at 50 ug/ml against human red blood cells",
+    "hemolysis", MW)
+pct19 = [r for r in rows19 if r["measure"] == "percent_hemolysis_at_conc"]
+check("percent_hemolysis_at_conc found", len(pct19) >= 1)
+check("concentration value 50.0", pct19[0]["value"] == 50.0)
+check("cell_text starts with '32'", pct19[0]["cell_text"].startswith("32"), pct19[0]["cell_text"])
+check("species human", pct19[0]["species"] == "human")
+check("value_ug_per_ml 50.0 (ug/ml = 1:1)", abs(pct19[0]["value_ug_per_ml"] - 50.0) < 1e-3)
+
+# ── TC20: mean value taken from "N ± err% Hemolysis=CONC UNIT" ─────────────
+print("\nTC20: 47 ± 7.2% Hemolysis=375 uM → mean 47%, not error 7.2%")
+rows20 = _parse_field("47 ± 7.2% Hemolysis=375 uM", "hemolysis", MW)
+# 47% is not 50, so should give percent_hemolysis_at_conc (not HC50 directly)
+pct20 = [r for r in rows20 if r["measure"] == "percent_hemolysis_at_conc"]
+check("percent_hemolysis_at_conc found", len(pct20) >= 1)
+check("cell_text starts with '47'", pct20[0]["cell_text"].startswith("47"), pct20[0]["cell_text"])
+check("concentration 375 uM converted via MW", pct20[0]["value_ug_per_ml"] is not None)
+check("value_ug_per_ml = 375 × MW / 1000",
+      abs(pct20[0]["value_ug_per_ml"] - 375.0 * MW / 1000) < 1.0, str(pct20[0]["value_ug_per_ml"]))
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 total = PASS + FAIL
 print(f"\n{'='*55}")

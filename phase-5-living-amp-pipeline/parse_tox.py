@@ -126,22 +126,24 @@ _MEASURE_RE = re.compile(
 # "N% hemolysis/hemolytic activity at CONC UNIT"
 # "hemolysis of N% at CONC UNIT"
 # "induced/showed/reached N% hemolysis at CONC UNIT"
+# "N ± err% hemolysis at CONC UNIT" — take mean N, discard ± err
 _PCT_RE = re.compile(
-    r"(\d[\d\.]*)\s*%\s*" + _HEMOL_KW
+    r"(\d[\d\.]*)(?:\s*±\s*[\d\.]+)?\s*%\s*" + _HEMOL_KW
     + r"(?:[^.]{0,80}?)"
     + r"(?:at|at\s+concentration|concentration\s+of)\s+(?:a\s+concentration\s+of\s+)?"
     + r"(\d[\d\.]*)\s*(" + _U + r")"
-    r"|" + _HEMOL_KW + r"\s+of\s+(\d[\d\.]*)\s*%"
+    r"|" + _HEMOL_KW + r"\s+of\s+(\d[\d\.]*)(?:\s*±\s*[\d\.]+)?\s*%"
     + r"(?:[^.]{0,80}?)"
     + r"(?:at|concentration\s+of)\s+(?:a\s+concentration\s+of\s+)?(\d[\d\.]*)\s*(" + _U + r")"
-    r"|(?:induced?|causes?|showed?|reached?)\s+(?:a\s+)?(\d[\d\.]*)\s*%\s*" + _HEMOL_KW
+    r"|(?:induced?|causes?|showed?|reached?)\s+(?:a\s+)?(\d[\d\.]*)(?:\s*±\s*[\d\.]+)?\s*%\s*" + _HEMOL_KW
     + r"(?:[^.]{0,80}?)(?:at|concentration)\s+(?:a\s+concentration\s+of\s+)?(\d[\d\.]*)\s*(" + _U + r")",
     re.IGNORECASE | re.DOTALL,
 )
 
 # "<N>% Hemolysis=<conc> <unit>"  or  "N% Hemolysis=<conc> <unit>"
+# "N ± err% Hemolysis=<conc> <unit>" — take mean N, discard ± err
 _PCT_EQ_RE = re.compile(
-    r"([<>≤≥]?)(\d[\d\.]*)\s*%\s*" + _HEMOL_KW
+    r"([<>≤≥]?)(\d[\d\.]*)(?:\s*±\s*[\d\.]+)?\s*%\s*" + _HEMOL_KW
     + r"\s*=\s*(\d[\d\.]*)\s*(" + _U + r")",
     re.IGNORECASE,
 )
@@ -463,6 +465,8 @@ def main() -> None:
                 r["peptide_id"] = mol_id
                 all_rows.append(r)
 
+    old_df = pd.read_csv(OUT_CSV) if OUT_CSV.exists() else None
+
     df = pd.DataFrame(all_rows)
     col_order = [
         "peptide_id", "assay_type", "measure", "value", "operator",
@@ -475,6 +479,16 @@ def main() -> None:
     OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(OUT_CSV, index=False)
     print(f"\nWrote {len(df):,} rows → {OUT_CSV}")
+
+    if old_df is not None:
+        key_cols = ["peptide_id", "measure", "point_index"]
+        _mk_key = lambda r: f"{r.get('peptide_id')}|{r.get('measure')}|{r.get('point_index')}|{r.get('cell_text')}"
+        old_keys = set(old_df.apply(_mk_key, axis=1))
+        new_keys = set(df.apply(_mk_key, axis=1))
+        changed_pids = set()
+        for k in old_keys.symmetric_difference(new_keys):
+            changed_pids.add(k.split("|")[0])
+        print(f"\n{len(changed_pids)} peptide records changed (cell_text differs vs previous run)")
 
     # ── Stats ─────────────────────────────────────────────────────────────────
     print("\n── parse_status counts ─────────────────────────────────────────")

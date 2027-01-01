@@ -217,15 +217,48 @@ column but is **not** used in safety_class assignment.
 **Shortlist** = tier A or B AND safety_class Selective or Probable. Ranked by safety_class
 (Selective first), then SI descending, then best_MIC ascending.
 
-**Tier A+B counts by safety class** (DRAMP 4.0, 25% threshold):
+**Safety class rules** updated in v3 (`parse_tox.py` fix + `score.py` v3):
 
-| Pathogen | Selective | Probable | Hemolytic | Unclear | No data |
-|----------|-----------|----------|-----------|---------|---------|
-| *Acinetobacter baumannii* | 21 | 2 | 0 | 3 | 12 |
-| *Neisseria gonorrhoeae* | 0 | 0 | 0 | 0 | 2 |
-| *Escherichia coli* | 100 | 21 | 2 | 33 | 474 |
-| *Salmonella enterica* | 42 | 12 | 1 | 13 | 127 |
-| *Klebsiella pneumoniae* | 10 | 4 | 0 | 2 | 74 |
+- **Selective / Probable require human-RBC data.** If HC50 or pct-hemolysis points
+  come from non-human or unknown species, the class becomes
+  **Selective (non-human RBC)** or **Probable (non-human RBC)**.
+  These are recorded in `peptide_scores.csv` but excluded from the shortlist.
+  A separate table in `report_peptides.md` lists them.
+- **MHC note.** Rows where the winning HC50 comes from an MHC (Minimum Hemolytic
+  Concentration) measure are labelled `hc50_source = MHC` in `peptide_scores.csv`.
+  MHC is typically lower than the true HC50, so SI values from MHC are conservative
+  (true SI is likely higher).
+- **`potency_rank`** replaces the old `rank` column (1..n per pathogen, potency order).
+- **`shortlist_rank`** is added: 1..n within each pathogen for shortlist rows only,
+  ordered by safety_class Selective first, then selectivity_index descending, then
+  best_MIC ascending.
+
+**Tier A+B counts by safety class** (DRAMP 4.0, 25% threshold, v3 — human RBC only):
+
+| Pathogen | Selective | Probable | Sel(non-hRBC) | Prob(non-hRBC) | Hemolytic | Unclear | No data |
+|----------|-----------|----------|---------------|----------------|-----------|---------|---------|
+| *Acinetobacter baumannii* | 21 | 1 | 0 | 1 | 0 | 3 | 12 |
+| *Neisseria gonorrhoeae* | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| *Escherichia coli* | 90 | 14 | 10 | 6 | 2 | 33 | 475 |
+| *Salmonella enterica* | 38 | 12 | 4 | 0 | 1 | 13 | 127 |
+| *Klebsiella pneumoniae* | 7 | 0 | 3 | 4 | 0 | 2 | 74 |
+
+**Shortlist sizes (human RBC, tier A/B, v3):**
+
+| Pathogen | Shortlist | Non-human RBC (excluded) |
+|----------|-----------|--------------------------|
+| *Acinetobacter baumannii* | 22 | 1 |
+| *Neisseria gonorrhoeae* | 0 | 0 |
+| *Escherichia coli* | 104 | 16 |
+| *Salmonella enterica* | 50 | 4 |
+| *Klebsiella pneumoniae* | 7 | 7 |
+
+**DRAMP02403 status (v3):** Tier A, *Escherichia coli*, `safety_class = No data`,
+`shortlist = False`. In v2 this peptide was `Probable / shortlist = True` because
+the parser captured the ± error term (7%) instead of the mean (32%) from the field
+"32 ± 7% hemolytic activity at 50 µg/ml". After the bug fix, 32% lysis at 50 µg/mL
+does not satisfy the Probable criterion (≤10% lysis at ≥ best_MIC), so no safety
+class can be assigned.
 
 The report (`data/report_peptides.md`) carries a full disclaimer: MIC and hemolysis
 values come from different labs and methods; percent-hemolysis HC50 is an interpolation
