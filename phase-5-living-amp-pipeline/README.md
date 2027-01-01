@@ -2,14 +2,94 @@
 
 ## Purpose
 
-Score every published antimicrobial peptide (AMP) against the current resistance
-picture, keep the list current as databases and surveillance data update, and
-report what changed between runs (new peptides added, MIC data newly available,
-coverage gaps opened or closed against priority pathogens).
+This phase ranks every published antimicrobial peptide (AMP) by potency against
+five drug-resistant priority pathogens, then filters by hemolysis safety, to give
+labs a shortlist of candidates worth testing.
+
+Thousands of AMPs appear in the literature, but most are never followed up. This
+pipeline cross-references existing published MIC and hemolysis data to identify
+the minority that are both potent and likely safe — without generating new
+experimental data. Labs can use the shortlist to decide what to test next instead
+of scanning hundreds of papers by hand.
 
 ## Status
 
-Planning
+Static shortlist built (v0.5.0). Refresh cadence and between-run diff reports are
+not yet built. Outputs are shortlists for expert review, not clinical or policy
+recommendations.
+
+---
+
+## Results
+
+Counts from `data/peptide_scores.csv` (DRAMP 4.0 + APD Sep 2020 cache,
+five priority pathogens, 25% resistance threshold).
+
+### Potency tiers per pathogen
+
+| Pathogen | Tier A | Tier B | Tier C | Unranked |
+|----------|--------|--------|--------|----------|
+| *Acinetobacter baumannii* | 2 | 36 | 30 | 8 |
+| *Escherichia coli* | 1 | 629 | 1,052 | 128 |
+| *Klebsiella pneumoniae* | 0 | 90 | 167 | 40 |
+| *Neisseria gonorrhoeae* | 0 | 2 | 5 | 1 |
+| *Salmonella enterica* | 0 | 195 | 165 | 60 |
+
+Tier A = MIC ≤ 8 µg/mL on a resistant strain; Tier B = MIC ≤ 8 µg/mL on a
+standard strain; Tier C = MIC > 8 µg/mL; Unranked = no exact-operator MIC.
+
+### Safety class for tier A+B peptides (human RBC only for shortlist)
+
+| Pathogen | Selective | Probable | Sel(nh) | Prob(nh) | Hemolytic | Unclear | Uncl(data) | No data |
+|----------|-----------|----------|---------|----------|-----------|---------|------------|---------|
+| *A. baumannii* | 21 | 1 | 0 | 1 | 0 | 3 | 6 | 6 |
+| *E. coli* | 90 | 14 | 10 | 6 | 2 | 33 | 87 | 388 |
+| *K. pneumoniae* | 7 | 0 | 3 | 4 | 0 | 2 | 9 | 65 |
+| *N. gonorrhoeae* | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| *S. enterica* | 38 | 12 | 4 | 0 | 1 | 13 | 11 | 116 |
+
+Sel(nh) / Prob(nh) = Selective or Probable based on non-human RBC data (excluded
+from shortlist). Uncl(data) = hemolysis data exist but no qualifying point or HC50.
+
+### Shortlist
+
+183 of 955 tier A+B peptides reach the shortlist (human RBC, Selective or Probable).
+
+| Pathogen | Shortlist | Non-human RBC (excluded) |
+|----------|-----------|--------------------------|
+| *A. baumannii* | 22 | 1 |
+| *E. coli* | 104 | 16 |
+| *K. pneumoniae* | 7 | 7 |
+| *N. gonorrhoeae* | 0 | 0 |
+| *S. enterica* | 50 | 4 |
+
+Full ranked lists are in `data/report_peptides.md` (gitignored; regenerate with
+`python score.py`).
+
+---
+
+## Limitations
+
+- MIC values and hemolysis measurements come from different laboratories using
+  different assay conditions. Numbers from different papers are not strictly
+  comparable.
+- About 20% of the peptide database has a usable MIC against any priority pathogen.
+  The remaining 80% cannot be scored for potency.
+- Among the 955 tier A+B peptides, most have no hemolysis data at all ("No data"
+  class). Absence of hemolysis data is not absence of toxicity.
+- Molar-unit MIC and HC50 values are converted using MW estimated from the amino
+  acid sequence. Non-standard residues or chemical modifications will cause errors.
+- The shortlist uses human red-blood-cell hemolysis only. Peptides with data only
+  from non-human species are listed separately and excluded.
+- Cytotoxicity (IC50 against cell lines) is recorded in the output but is not used
+  in the safety class or shortlist decision.
+- No stability, synthesis cost, in-vivo efficacy, or formulation data are included.
+- *Neisseria gonorrhoeae* has no shortlist peptides: the two tier B peptides both
+  lack hemolysis data.
+- Data sources are DRAMP 4.0 (published 2024-10-15) and APD (September 2020 cache).
+  DBAASP was not accessible. Newer database releases are not included.
+- The "living" part — automatic refresh on database updates and between-run diff
+  reports — is not yet built.
 
 ---
 

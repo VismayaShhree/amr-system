@@ -1,7 +1,7 @@
 {
   "title": "AMR System: a connected platform linking resistance surveillance to antimicrobial peptide and small-molecule data",
   "upload_type": "software",
-  "description": "Open framework in five phases: an intelligence layer matching resistance surveillance to known AMPs and small molecules, an economic access model, environmental surveillance, a resistance clock, and a living AMP screening pipeline.",
+  "description": "Open framework in five phases: an intelligence layer matching resistance surveillance to known AMPs and small molecules, an economic access model, environmental surveillance, a resistance clock, and a living AMP screening pipeline. v0.5.0 adds the static AMP shortlist: 183 of 955 potent peptides across five priority pathogens pass potency and human-RBC safety filters.",
   "creators": [
     {
       "name": "Lokesh, Dhanashree",
