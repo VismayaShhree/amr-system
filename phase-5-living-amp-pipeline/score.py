@@ -93,7 +93,7 @@ def is_resistant_strain(strain_note, organism_text) -> bool:
 
 # ── Toxicity helpers ──────────────────────────────────────────────────────────
 _PCT_FROM_CELL_RE = re.compile(
-    r"([<>≤≥]?)(\d[\d\.]*)\s*%\s*(?:h[ae]molysis|lysis|h[ae]molytic)", re.I
+    r"([<>≤≥]?)(\d[\d\.]*)(?:-(\d[\d\.]*))?\s*%\s*(?:h[ae]molysis|lysis|h[ae]molytic)", re.I
 )
 
 _HC50_MEASURES = frozenset({"HC50_SUMMARY", "HC50", "HD50", "MHC"})
@@ -104,7 +104,10 @@ _OP_UPPER  = frozenset({"<", "≤"})
 def _pct_from_cell(cell_text: str) -> tuple[str, float] | None:
     m = _PCT_FROM_CELL_RE.search(str(cell_text))
     if m:
-        return (m.group(1) or "="), float(m.group(2))
+        lo = float(m.group(2))
+        # For ranges like "20.6-32%", use upper end (conservative for Hemolytic/Probable checks)
+        hi = float(m.group(3)) if m.group(3) else lo
+        return (m.group(1) or "="), max(lo, hi)
     return None
 
 
@@ -216,7 +219,8 @@ def classify_safety(
         for pct_val, conc, pct_op in pct_points:
             if pct_val <= HEMOLYSIS_LOW_PCT and conc >= best_mic:
                 return "Probable (non-human RBC)" if pct_sp_flag else "Probable"
-        return "No data"
+        # has_hemo_data=True here (checked at top): data exists but no qualifying point
+        return "Unclear (data, not low)"
 
     # Unclear: HC50 is between 1× and SI_SELECTIVE× MIC (or bound in that range)
     return "Unclear"
@@ -398,7 +402,7 @@ def score_pathogen(
 _SAFETY_ORDER = [
     "Selective", "Probable",
     "Selective (non-human RBC)", "Probable (non-human RBC)",
-    "Hemolytic", "Unclear", "No data",
+    "Hemolytic", "Unclear", "Unclear (data, not low)", "No data",
 ]
 _SAFE_CLASSES = frozenset({"Selective", "Probable"})
 _NONHUMAN_CLASSES = frozenset({"Selective (non-human RBC)", "Probable (non-human RBC)"})
@@ -452,11 +456,11 @@ def write_report(all_scores: pd.DataFrame) -> str:
         lines.append("")
         lines.append(
             "| Tier | Selective | Probable | Sel(non-hRBC) | Prob(non-hRBC) | "
-            "Hemolytic | Unclear | No data |"
+            "Hemolytic | Unclear | Uncl(data) | No data |"
         )
         lines.append(
             "|------|-----------|----------|---------------|----------------|"
-            "-----------|---------|---------|"
+            "-----------|---------|------------|---------|"
         )
         for tier in ["A", "B"]:
             t = ab[ab["tier"] == tier]
@@ -466,7 +470,7 @@ def write_report(all_scores: pd.DataFrame) -> str:
                 f"{tc.get('Selective (non-human RBC)',0)} | "
                 f"{tc.get('Probable (non-human RBC)',0)} | "
                 f"{tc.get('Hemolytic',0)} | {tc.get('Unclear',0)} | "
-                f"{tc.get('No data',0)} |"
+                f"{tc.get('Unclear (data, not low)',0)} | {tc.get('No data',0)} |"
             )
         lines.append("")
 
@@ -588,7 +592,7 @@ def main() -> None:
     print("\n── Tier A+B: pathogen × safety class ─────────────────────────────────────────")
     header = (
         f"  {'Pathogen':<30}  {'Sel':>4}  {'Prob':>5}  "
-        f"{'Sel(nh)':>7}  {'Prob(nh)':>8}  {'Hemo':>4}  {'Unclear':>7}  {'No data':>7}"
+        f"{'Sel(nh)':>7}  {'Prob(nh)':>8}  {'Hemo':>4}  {'Unclear':>7}  {'Uncl(data)':>10}  {'No data':>7}"
     )
     print(header)
     for t in TARGET_SPECIES:
@@ -597,7 +601,8 @@ def main() -> None:
             f"  {t:<30}  {sv.get('Selective',0):>4}  {sv.get('Probable',0):>5}  "
             f"{sv.get('Selective (non-human RBC)',0):>7}  "
             f"{sv.get('Probable (non-human RBC)',0):>8}  "
-            f"{sv.get('Hemolytic',0):>4}  {sv.get('Unclear',0):>7}  {sv.get('No data',0):>7}"
+            f"{sv.get('Hemolytic',0):>4}  {sv.get('Unclear',0):>7}  "
+            f"{sv.get('Unclear (data, not low)',0):>10}  {sv.get('No data',0):>7}"
         )
 
     # ── Console: shortlist size per pathogen ─────────────────────────────

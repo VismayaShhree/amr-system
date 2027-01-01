@@ -19,6 +19,7 @@ from score import (
     compute_si,
     _get_hc50,
     _get_pct_points,
+    _pct_from_cell,
 )
 
 PASS = 0
@@ -207,6 +208,41 @@ r17 = result17.iloc[0]
 check("safety_class Hemolytic (HC50=1 < MIC=2)", r17["safety_class"] == "Hemolytic",
       r17["safety_class"])
 check("shortlist False", not r17["shortlist"])
+
+# ── TC18: 32% at 10× MIC → "Unclear (data, not low)" ────────────────────────
+print("\nTC18: 32% at 10× MIC, no HC50 → Unclear (data, not low)")
+# 32% > HEMOLYSIS_LOW_PCT (10%) → not Probable; 32% < 50% → not Hemolytic; no HC50
+sc18 = classify_safety(4.0, None, "", [(32.0, 40.0, "=")], True)
+check("32% at 10× MIC → Unclear (data, not low)", sc18 == "Unclear (data, not low)", sc18)
+
+# ── TC19: no tox rows → "No data" ────────────────────────────────────────────
+print("\nTC19: no tox rows (has_hemo_data=False) → No data")
+sc19 = classify_safety(4.0, None, "", [], False)
+check("has_hemo_data=False → No data", sc19 == "No data", sc19)
+
+# ── TC20: percent range "20.6-32%" → upper end 32 used ───────────────────────
+print("\nTC20: _pct_from_cell range '20.6-32.0% hemolysis' → uses 32.0 (upper end)")
+result20 = _pct_from_cell("20.6-32.0% hemolysis; against human red blood cells")
+check("range returns a result", result20 is not None)
+check("upper end 32.0 used (conservative)", result20 is not None and abs(result20[1] - 32.0) < 1e-6,
+      str(result20))
+
+# Also confirm via _get_pct_points: a row with range cell_text classified conservatively
+_hemo20 = pd.DataFrame([{
+    "peptide_id": "dramp_A", "assay_type": "hemolysis",
+    "measure": "percent_hemolysis_at_conc",
+    "value": 64.0, "operator": "=", "value_ug_per_ml": 64.0,
+    "species": "human", "parse_status": "parsed",
+    "cell_text": "20.6-32.0% hemolysis; RBC",
+    "raw_text": "20.6-32% hemolysis at 64 uM",
+}])
+pts20 = _get_pct_points(["dramp_A"], _hemo20)
+check("one pct point extracted", len(pts20) == 1)
+check("pct is 32.0 (upper end, not 20.6)", pts20[0][0] == 32.0, str(pts20[0]))
+# 32% > HEMOLYSIS_LOW_PCT → would not trigger Probable (conservative)
+sc20 = classify_safety(4.0, None, "", [(pts20[0][0], pts20[0][1], pts20[0][2])], True)
+check("32% at 64 µg/mL / MIC=4 → Unclear (data, not low) not Probable",
+      sc20 == "Unclear (data, not low)", sc20)
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 total = PASS + FAIL

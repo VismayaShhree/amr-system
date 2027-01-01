@@ -233,17 +233,25 @@ column but is **not** used in safety_class assignment.
   ordered by safety_class Selective first, then selectivity_index descending, then
   best_MIC ascending.
 
-**Tier A+B counts by safety class** (DRAMP 4.0, 25% threshold, v3 — human RBC only):
+- **Unclear (data, not low):** new class (v4). Reserved for peptides that have at
+  least one parsed hemolysis row but do not qualify as Selective, Probable, Hemolytic,
+  or Unclear. Typical case: a measured lysis percentage > 10% (too high for Probable)
+  but < 50% (not Hemolytic), with no HC50 available. **"No data"** is now reserved
+  strictly for peptides with zero parsed hemolysis rows. Not in the shortlist.
+- **Percent ranges** in `cell_text` (e.g. `"20.6-32.0% hemolysis"`): the upper end
+  (32.0) is used for Probable and Hemolytic classification (conservative choice).
 
-| Pathogen | Selective | Probable | Sel(non-hRBC) | Prob(non-hRBC) | Hemolytic | Unclear | No data |
-|----------|-----------|----------|---------------|----------------|-----------|---------|---------|
-| *Acinetobacter baumannii* | 21 | 1 | 0 | 1 | 0 | 3 | 12 |
-| *Neisseria gonorrhoeae* | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| *Escherichia coli* | 90 | 14 | 10 | 6 | 2 | 33 | 475 |
-| *Salmonella enterica* | 38 | 12 | 4 | 0 | 1 | 13 | 127 |
-| *Klebsiella pneumoniae* | 7 | 0 | 3 | 4 | 0 | 2 | 74 |
+**Tier A+B counts by safety class** (DRAMP 4.0, 25% threshold, v4):
 
-**Shortlist sizes (human RBC, tier A/B, v3):**
+| Pathogen | Selective | Probable | Sel(non-hRBC) | Prob(non-hRBC) | Hemolytic | Unclear | Uncl(data) | No data |
+|----------|-----------|----------|---------------|----------------|-----------|---------|------------|---------|
+| *Acinetobacter baumannii* | 21 | 1 | 0 | 1 | 0 | 3 | 6 | 6 |
+| *Neisseria gonorrhoeae* | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| *Escherichia coli* | 90 | 14 | 10 | 6 | 2 | 33 | 87 | 388 |
+| *Salmonella enterica* | 38 | 12 | 4 | 0 | 1 | 13 | 11 | 116 |
+| *Klebsiella pneumoniae* | 7 | 0 | 3 | 4 | 0 | 2 | 9 | 65 |
+
+**Shortlist sizes (human RBC, tier A/B, v4):**
 
 | Pathogen | Shortlist | Non-human RBC (excluded) |
 |----------|-----------|--------------------------|
@@ -253,12 +261,12 @@ column but is **not** used in safety_class assignment.
 | *Salmonella enterica* | 50 | 4 |
 | *Klebsiella pneumoniae* | 7 | 7 |
 
-**DRAMP02403 status (v3):** Tier A, *Escherichia coli*, `safety_class = No data`,
+**DRAMP02403 status (v4):** Tier A, *Escherichia coli*, `safety_class = Unclear (data, not low)`,
 `shortlist = False`. In v2 this peptide was `Probable / shortlist = True` because
-the parser captured the ± error term (7%) instead of the mean (32%) from the field
-"32 ± 7% hemolytic activity at 50 µg/ml". After the bug fix, 32% lysis at 50 µg/mL
-does not satisfy the Probable criterion (≤10% lysis at ≥ best_MIC), so no safety
-class can be assigned.
+the ± bug captured 7% lysis; v3 fixed the bug (true mean 32%) giving "No data" (wrong —
+there is data). v4 correctly returns "Unclear (data, not low)": 32% lysis at 50 µg/mL
+is above the 10% Probable threshold but below the 50% Hemolytic threshold, and no
+HC50 is available.
 
 The report (`data/report_peptides.md`) carries a full disclaimer: MIC and hemolysis
 values come from different labs and methods; percent-hemolysis HC50 is an interpolation
