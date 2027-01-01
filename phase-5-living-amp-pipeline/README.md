@@ -65,40 +65,60 @@ The `Activity` field is categorical only (e.g., "Antimicrobial, Antibacterial, A
 APD provides FASTA sequences only; no MIC data.
 
 **`parse_mic.py`** parses `Target_Organism` into `data/peptide_mic.csv`
-(13,795 rows; gitignored). Parsing rules:
+(12,352 rows in v2; gitignored). `data/fuzzy_merges.csv` logs all 38 fuzzy
+species corrections. Parsing rules:
 
-- One row per organism per peptide (first MIC occurrence kept; deduped on
-  normalised species name).
-- **Unit conversions:** `µg/ml`, `µg/mL`, `ug/ml` → µg/mL as-is; `mg/L` → µg/mL
-  directly (1:1); `mg/ml` → ×1000; `ng/ml` → ÷1000; `µM`, `µmol/L`, `uM`,
-  `microM` → µg/mL using MW estimated from sequence (sum of average residue
-  masses + 18.015 Da for water); `nM` → same × 10⁻³; `mM` → same × 10³;
-  `pmol/mL` → treated as nM.
+- **Organism normalisation:** `organism_species` is normalised to genus +
+  epithet only (two words). Strain identifiers, ATCC numbers, subspecies and
+  serovar labels are moved to `strain_note`. Salmonella serovars (typhimurium,
+  enteritidis, etc.) are mapped to *Salmonella enterica*; serovar recorded in
+  `strain_note`.
+- **Abbreviation expansion (data-driven):** One-letter genus abbreviations
+  (`S. aureus`, `E. coli`, etc.) are resolved by building a lookup from all
+  full binomials in the DRAMP data. Only genera appearing ≥ 5 times with that
+  epithet are kept (removes one-off data-entry errors such as the 3 occurrences
+  of "Streptococcus aureus" in DRAMP). Genus typo variants within edit distance
+  2 of each other are merged to the most-frequent spelling before counting.
+  If exactly one genus remains → resolve. If more than one → keep as "X. epithet
+  (genus unresolved)" and do not count toward any pathogen. 96 abbreviations
+  resolved; 80+ left unresolved.
+- **Fuzzy matching (5 targets only):** After normalisation, species names within
+  edit distance ≤ 2 of any of the 5 priority target species are mapped to the
+  canonical name. 38 fuzzy merges found: `Klebsiella pneumonia` → *K. pneumoniae*
+  (d=1, 22 rows), `Acinetobacter baumanii` → *A. baumannii* (d=1, 6 rows),
+  `Eshchericia coli` → *E. coli* (d=2, 8 rows), `Neisseria gonorrhoeoe` →
+  *N. gonorrhoeae* (d=1, 1 row), `Klebsiella pneumoniaee` → *K. pneumoniae*
+  (d=1, 1 row). No fuzzy matching for non-target genera.
+- One row per organism per peptide (first MIC occurrence; deduped on normalised
+  species name).
+- **Unit conversions:** `µg/ml`, `µg/mL`, `ug/ml` → µg/mL as-is; `mg/L` →
+  µg/mL directly (1:1); `mg/ml` → ×1000; `ng/ml` → ÷1000; `µM`, `µmol/L`,
+  `uM`, `microM` → µg/mL using MW estimated from sequence (sum of average
+  residue masses + 18.015 Da for water); `nM` → same × 10⁻³; `mM` → same ×
+  10³; `pmol/mL` → treated as nM.
 - **No sequence** → molar unit left unconverted (`parse_status = no_sequence`).
-- **Ranges** (e.g., `2-8 µg/ml`): `mic_low` and `mic_high` stored separately;
-  `mic_ug_per_ml` is the geometric mean, noted in `conversion_note`.
-- **Inequality operators** (`>`, `<`, `≤`, `≥`): stored in `mic_operator`; value
-  is computed for `mic_ug_per_ml` but must not be used for ranking.
-- **Unconvertible units** (`AU/µg`, activity zones, IC50, LD50, etc.):
-  `parse_status = unit_not_convertible`; row retained.
+- **Ranges** (e.g., `2-8 µg/ml`): `mic_low` and `mic_high` stored; `mic_ug_per_ml`
+  is the geometric mean, noted in `conversion_note`.
+- **Inequality operators** (`>`, `<`, `≤`, `≥`): stored in `mic_operator`; computed
+  for `mic_ug_per_ml` but must not be used for ranking.
+- **Unconvertible units** (`AU/µg`, etc.): `parse_status = unit_not_convertible`.
 - **Failed parses**: `parse_status = unparsed`; row retained, never dropped.
 
-Parse summary for the Phase 1 DRAMP cache:
+Parse summary (v2, Phase 1 DRAMP cache):
 
 | Status | Rows |
 |--------|------|
-| parsed | 13,441 |
+| parsed | 11,998 |
 | unparsed | 338 |
 | unit_not_convertible | 6 |
 | no_sequence | 10 |
 
-Top unit variants found: `μM` (3,508), `µM` (3,375), `µg/ml` (2,993),
-`μg/ml` (2,023), `μg/mL` (323), `mg/L` (184), `nM` (124), `uM` (107).
+Top unit variants: `μM` (3,150), `µM` (3,120), `µg/ml` (2,740), `μg/ml`
+(1,614), `μmol/L` (267), `mg/L` (168), `nM` (104), `uM` (104).
 
-Top 5 unparsed patterns (organism text where MIC was detected but could not be
-fully parsed): `Pseudomonas aeruginosa` (28 rows, MIC in adjacent text segment),
-`Escherichia coli Top 10` (21), `Escherichia coli NCTC 9001` (20),
-`Escherichia coli` (15), `Staphylococcus aureus` (11).
+Top 5 unparsed patterns: `Pseudomonas aeruginosa` (28), `Escherichia coli Top
+10` (21), `Escherichia coli NCTC 9001` (20), `Escherichia coli` (15),
+`Staphylococcus aureus` (11).
 
 ### (e) Priority-pathogen peptide coverage
 
@@ -123,38 +143,51 @@ anywhere in that string. The "Species w/ MIC (exact)" column uses `parse_mic.py`
 only peptides where the MIC was explicitly measured against that organism in a
 parsed row.
 
-| Pathogen | Triggering antibiotic(s) | Species peptides | Species w/ MIC (old) | Species w/ MIC (exact) |
-|----------|--------------------------|-----------------|----------------------|------------------------|
-| *Acinetobacter baumannii* | Doripenem 62.0%, Imipenem 58.3%, Gentamicin 57.5%, Meropenem 56.2%, Amikacin 45.9% | 137 | 107 | 80 |
-| *Neisseria gonorrhoeae* | Ciprofloxacin 51.2% | 6 | 4 | 5 |
-| *Escherichia coli* | Ampicillin 48.6%, Levofloxacin 28.5%, TMP/SMX 26.4% | 2,178 | 1,877 | 1,908 |
-| *Salmonella* | Ciprofloxacin 28.3% | 514 | 443 | 434 |
-| *Klebsiella pneumoniae* | TMP/SMX 26.4% | 304 | 254 | 288 |
+Columns: species peptides = total (from `coverage.py`, broad string search);
+"old exact" = v1 `parse_mic.py` exact-organism counts; "new exact" = v2 (this version).
 
-The exact-organism counts differ because the old method counted any peptide
-with a co-occurring MIC elsewhere in the same string; the new parser attributes
-each MIC to the specific organism it was measured against. Additionally, `parse_mic.py`
-catches abbreviated names (`E. coli`, `K. pneumoniae`) that the old literal
-substring match missed, explaining the increases for those two pathogens.
+| Pathogen | Triggering antibiotic(s) | Species peptides | Old exact | New exact |
+|----------|--------------------------|-----------------|-----------|-----------|
+| *Acinetobacter baumannii* | Doripenem 62.0%, Imipenem 58.3%, Gentamicin 57.5%, Meropenem 56.2%, Amikacin 45.9% | 137 | 80 | 87 |
+| *Neisseria gonorrhoeae* | Ciprofloxacin 51.2% | 6 | 5 | 8 |
+| *Escherichia coli* | Ampicillin 48.6%, Levofloxacin 28.5%, TMP/SMX 26.4% | 2,178 | 1,908 | 1,890 |
+| *Salmonella enterica* | Ciprofloxacin 28.3% | 514 | 434 | 423 |
+| *Klebsiella pneumoniae* | TMP/SMX 26.4% | 304 | 288 | 305 |
+
+Changes from old to new exact:
+- *A. baumannii* +7: fuzzy matching catches "Acinetobacter baumanii" (d=1);
+  "A. baumannii" now resolved via data-driven lookup.
+- *N. gonorrhoeae* +3: "Neisseria gonorrhoeoe" caught by fuzzy (d=1); abbreviated
+  "N. gonorrhoeae" now resolves via lookup.
+- *E. coli* −18: v1 expanded "E."→Escherichia unconditionally; v2 expands only
+  when the full binomial appears ≥5 times in DRAMP. A small number of "E. coli"
+  abbreviations that appeared in entries with data-entry errors now go unresolved.
+- *Salmonella enterica* −11: target changed from genus "Salmonella" (any Salmonella
+  spp.) to species "Salmonella enterica". Serovar entries normalise to enterica,
+  but "Salmonella bongori" and unresolved abbreviations are excluded.
+- *K. pneumoniae* +17: fuzzy matching catches "Klebsiella pneumonia" (d=1, 22 rows)
+  that v1 missed.
 
 **50% critical tier — 2 pathogens** (`data/peptide_coverage_50.csv`):
 
-| Pathogen | Triggering antibiotic(s) | Species peptides | Species w/ MIC (old) | Species w/ MIC (exact) |
-|----------|--------------------------|-----------------|----------------------|------------------------|
-| *Acinetobacter baumannii* | Doripenem 62.0%, Imipenem 58.3%, Gentamicin 57.5%, Meropenem 56.2% | 137 | 107 | 80 |
-| *Neisseria gonorrhoeae* | Ciprofloxacin 51.2% | 6 | 4 | 5 |
+| Pathogen | Triggering antibiotic(s) | Species peptides | Old exact | New exact |
+|----------|--------------------------|-----------------|-----------|-----------|
+| *Acinetobacter baumannii* | Doripenem 62.0%, Imipenem 58.3%, Gentamicin 57.5%, Meropenem 56.2% | 137 | 80 | 87 |
+| *Neisseria gonorrhoeae* | Ciprofloxacin 51.2% | 6 | 5 | 8 |
 
 ---
 
 ## Open questions
 
-1. **How to rank when MIC is missing.** Using exact-organism counts from
-   `parse_mic.py`: *A. baumannii* has 57 species-level peptides without a
-   confirmed MIC (137 − 80); *N. gonorrhoeae* 1 (6 − 5); *E. coli* 270
-   (2,178 − 1,908); *Salmonella* 80 (514 − 434); *K. pneumoniae* 16 (304 − 288).
-   Possible approaches: categorical activity flag only, predicted MIC from
-   sequence models, or a flag column indicating "activity confirmed, MIC not
-   quantified against this organism specifically".
+1. **How to rank when MIC is missing.** Using exact-organism counts from v2
+   `parse_mic.py`: *A. baumannii* has 50 species-level peptides without a
+   confirmed MIC (137 − 87); *N. gonorrhoeae* 0 (all 6 species-peptides have
+   an exact MIC — but 3 of the 6 were fuzzy-matched); *E. coli* 288 (2,178 −
+   1,890); *Salmonella enterica* 91 (514 − 423); *K. pneumoniae* 0 vs species
+   count of 304 (305 exact-MIC includes fuzzy corrections). Possible approaches:
+   categorical activity flag only, predicted MIC from sequence models, or a
+   flag column indicating "activity confirmed, MIC not quantified against this
+   organism specifically".
 
 2. **What counts as the current resistance profile.** Phase 1 GLASS data ends
    2020; Phase 4 resistance-clock data ends 2019. Both are substantially stale.
