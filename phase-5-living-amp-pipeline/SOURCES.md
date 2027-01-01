@@ -56,6 +56,67 @@
 - **Use case:** Could feed a literature-monitoring step that fetches recent abstracts and
   flags newly reported sequences or MIC values for manual curation.
 
+## Toxicity data (already in locally-held files)
+
+Surveyed by `toxicity_coverage.py`. No new downloads required.
+
+### DRAMP 4.0 (`data/cache/dramp/dramp_general.xlsx`)
+
+Three columns carry hemolysis / cytotoxicity information:
+
+| Column | Non-null rows | Rows with any tox keyword | Rows with numeric measurement |
+|--------|--------------|--------------------------|-------------------------------|
+| `Hemolytic_activity` | 11,605 | 8,275 | 2,044 |
+| `Cytotoxicity` | 11,611 | 3,130 | 535 |
+| `Comments` | 11,612 | 1,090 | 121 |
+
+The `Hemolytic_activity` field is the primary source. It contains free text, often prefixed
+with a `[Ref.PMID]` tag. Representative numeric formats:
+
+- `HD50 = 11.6 μM against human red blood cells`
+- `HC50 = 25 μM` (as a standalone value)
+- `At 0.0625 mg/ml, induced 0.7% hemolysis in human RBCs`
+- `EC50 = 1020 μM against blood type A human erythrocytes`
+- `At 256 μg/mL, no signs of toxicity against human red blood cells`
+- `IC50 = 1.5 mM in Hep2 cells`
+
+The most common patterns are `HD50`/`HC50`/`EC50` with a numeric value and unit (µM, µg/mL).
+Percentage hemolysis at a stated concentration also appears. Many entries are boilerplate:
+"No hemolysis information or data found in the reference(s) presented in this entry."
+
+The `Activity` column has 67 rows with categorical hemolysis labels
+(e.g., "hemolytic against mammalian cells") but no numeric values.
+
+**Coverage across 11,399 unique sequences** (DRAMP ∪ APD):
+
+| Class | Sequences | % |
+|-------|----------|---|
+| Numeric toxicity/hemolysis measurement | 2,390 | 21.0% |
+| Qualitative mention only (words) | 325 | 2.9% |
+| No useful toxicity information | 8,684 | 76.2% |
+
+**Overlap with exact-operator MIC peptides** (from `data/peptide_mic.csv`):
+
+| Pathogen | w/ exact MIC | + numeric tox | + words tox | + no tox info |
+|----------|-------------|--------------|------------|--------------|
+| *Acinetobacter baumannii* | 68 | 54 | 1 | 13 |
+| *Neisseria gonorrhoeae* | 7 | 0 | 0 | 7 |
+| *Escherichia coli* | 1,682 | 785 | 110 | 787 |
+| *Salmonella enterica* | 360 | 178 | 21 | 161 |
+| *Klebsiella pneumoniae* | 257 | 188 | 7 | 62 |
+
+### APD Sep 2020 (`data/cache/apd/apd_sequences.fasta`)
+
+FASTA sequence data only. 8 of 3,167 FASTA header names contain a toxicity-related keyword
+(cytotoxic, lytic, hemolysin) in the peptide name; there is no structured hemolysis or
+cytotoxicity field.
+
+### Parsing status
+
+No numeric toxicity parser exists yet. The 10 raw examples above illustrate the format
+diversity (HD50, HC50, EC50, % hemolysis, IC50 in Hep cells, etc.). A dedicated parser
+would need to handle multiple assay types, multiple units, and prose-embedded values.
+
 ## bioRxiv (preprint monitoring)
 
 - **URL:** https://www.biorxiv.org (URL not verified — returned HTTP 403 to curl)
