@@ -31,7 +31,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from clock import fit_logit_glm, logit, _sigmoid, Z95, MIN_N
+from clock import fit_logit_glm, logit, _sigmoid, Z95, MIN_N, _CI_SPAN_UNINFORMATIVE
 
 DATA      = os.path.join(os.path.dirname(__file__), "data", "raw", "summary_AMR_filtered.csv")
 CLOCK_CSV = os.path.join(os.path.dirname(__file__), "data", "clock.csv")
@@ -268,7 +268,7 @@ def update_clock_csv(k_factor):
         rows      = list(reader)
 
     new_fields = list(old_fields)
-    for col in ("year_ci_low_raw", "year_ci_high_raw"):
+    for col in ("ci_note", "year_ci_low_raw", "year_ci_high_raw"):
         if col not in new_fields:
             new_fields.append(col)
 
@@ -282,16 +282,31 @@ def update_clock_csv(k_factor):
 
         r["year_ci_low_raw"]  = lo_raw
         r["year_ci_high_raw"] = hi_raw
+        if "ci_note" not in r:
+            r["ci_note"] = ""
 
         if yr_str and lo_raw and hi_raw:
             try:
-                yc = float(yr_str)
-                lo = float(lo_raw)
-                hi = float(hi_raw)
-                r["year_ci_low"]  = round(yc - widen * (yc - lo))
-                r["year_ci_high"] = round(yc + widen * (hi - yc))
+                yc      = float(yr_str)
+                lo      = float(lo_raw)
+                hi      = float(hi_raw)
+                last_yr = int(float(r.get("last_year", 2019)))
+                # Calibrate (widen from raw)
+                cal_lo = yc - widen * (yc - lo)
+                cal_hi = yc + widen * (hi - yc)
+                # Re-clip after calibration: lo >= last_year+1, hi <= last_year+100
+                cal_lo = max(round(cal_lo), last_yr + 1)
+                cal_hi = min(round(cal_hi), last_yr + 100)
+                r["year_ci_low"]  = cal_lo
+                r["year_ci_high"] = cal_hi
+                # Update ci_note based on calibrated span
+                r["ci_note"] = ("uninformative"
+                                if (cal_hi - cal_lo) > _CI_SPAN_UNINFORMATIVE else "")
             except ValueError:
                 pass
+
+    n_unin = sum(1 for r in rows
+                 if r.get("status") == "projected" and r.get("ci_note") == "uninformative")
 
     with open(CLOCK_CSV, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=new_fields)
@@ -300,8 +315,10 @@ def update_clock_csv(k_factor):
 
     print(f"  clock.csv updated: widening factor {widen:.2f}x "
           f"(k = {k_factor:.3f}, Z95 = {Z95:.3f})")
-    print(f"  year_ci_low_raw / year_ci_high_raw = original delta-method CI")
-    print(f"  year_ci_low / year_ci_high          = calibrated (x{widen:.2f} half-width)")
+    print(f"  year_ci_low_raw / year_ci_high_raw = original clipped delta-method CI")
+    print(f"  year_ci_low / year_ci_high          = calibrated then re-clipped "
+          f"(x{widen:.2f} half-width)")
+    print(f"  projected rows marked uninformative after calibration: {n_unin}")
 
 
 # ── main ─────────────────────────────────────────────────────────────────────

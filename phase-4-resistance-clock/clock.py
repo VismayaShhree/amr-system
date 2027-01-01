@@ -42,7 +42,11 @@ FIELDNAMES = [
     "status",
     "year",                               # see docstring for meaning per status
     "year_ci_low", "year_ci_high",        # 95% CI on crossing year (projected only)
+                                          # clipped: lo >= last_year+1, hi <= last_year+100
+    "ci_note",                            # "uninformative" if clipped span > 60 yr, else ""
 ]
+
+_CI_SPAN_UNINFORMATIVE = 60   # yr; wider than this → ci_note = "uninformative"
 
 
 # ── numerics ────────────────────────────────────────────────────────────────
@@ -268,6 +272,15 @@ def run_clock(rows, min_years=MIN_YEARS):
             status, year_val, yc_lo, yc_hi, last_p = classify_series(
                 pts, threshold, fit_result, last_year
             )
+            # Clip raw delta-method CI: lo >= last_year+1, hi <= last_year+100
+            if yc_lo is not None and yc_hi is not None:
+                ci_lo = max(round(yc_lo), last_year + 1)
+                ci_hi = min(round(yc_hi), last_year + 100)
+                ci_note = ("uninformative" if (ci_hi - ci_lo) > _CI_SPAN_UNINFORMATIVE
+                           else "")
+            else:
+                ci_lo = ci_hi = ci_note = ""
+
             results.append({
                 "country":        country,
                 "pathogen":       pathogen,
@@ -282,8 +295,9 @@ def run_clock(rows, min_years=MIN_YEARS):
                 "slope_ci_high":  slope_ci_high,
                 "status":         status,
                 "year":           year_val if year_val is not None else "",
-                "year_ci_low":    round(yc_lo) if yc_lo is not None else "",
-                "year_ci_high":   round(yc_hi) if yc_hi is not None else "",
+                "year_ci_low":    ci_lo,
+                "year_ci_high":   ci_hi,
+                "ci_note":        ci_note,
             })
 
     return results
@@ -305,9 +319,13 @@ def main():
     for threshold in THRESHOLDS:
         t_res  = [r for r in results if r["threshold"] == threshold]
         counts = collections.Counter(r["status"] for r in t_res)
+        n_unin = sum(1 for r in t_res
+                     if r["status"] == "projected" and r["ci_note"] == "uninformative")
         print(f"\nThreshold {int(threshold * 100)}% non-susceptible:")
         for status in ["already_crossed", "no_upward_trend", "projected", "beyond_horizon"]:
             print(f"  {status}: {counts.get(status, 0)}")
+        print(f"  projected rows marked uninformative (raw CI span > "
+              f"{_CI_SPAN_UNINFORMATIVE} yr): {n_unin}")
     return results
 
 

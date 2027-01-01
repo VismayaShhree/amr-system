@@ -187,7 +187,8 @@ _MOCK_ROWS = [
      "last_year": "2019", "last_p_pooled": "15.0",
      "slope_per_year": "0.05", "slope_ci_low": "0.01", "slope_ci_high": "0.09",
      "status": "projected",
-     "year": "2025", "year_ci_low": "2022", "year_ci_high": "2028"},
+     "year": "2025", "year_ci_low": "2022", "year_ci_high": "2028",
+     "ci_note": ""},
 ]
 _MOCK_FIELDS = list(_MOCK_ROWS[0].keys())
 

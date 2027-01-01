@@ -12,7 +12,19 @@ The goal is to give policymakers a number they can track annually and a forward-
 
 ## Status
 
-Prototype
+Prototype v0.4.0: index works; clock is a demonstration (does not beat a naive baseline)
+
+---
+
+## Known gaps
+
+- Clock does not beat naive baselines: at every tested horizon (3, 5, 8 years), simply using the last observed value or the mean of the last 3 years has lower MAE than the logistic trend model.
+- Data ends 2019: the third-party ECDC TESSy extract (Zenodo 14224680) covers 1999–2019 only; no information after 2019 is included.
+- I+R, not R-only: the non-susceptible measure combines intermediate and resistant isolates. Numbers are not directly comparable to R-only reports.
+- Third-party copy, no stated licence: Zenodo 14224680 is derived from ECDC TESSy data but is not an official ECDC release and carries no stated licence.
+- Accountability layer not built: who publishes the index, on what schedule, and what triggers a policy response are design questions outside this phase.
+- GLASS global data not merged into the index: `phase-1-intelligence-layer/data/amr.db` holds WHO GLASS 2017–2020 data for additional countries (Japan, UK, etc.) but is not joined with the ECDC TESSy series used here.
+- ECDC Atlas extension to 2025 not used: the ECDC Surveillance Atlas offers data through 2024; only a manual export of Klebsiella carbapenems was explored in `phase-4-resistance-clock/SOURCES.md` and was not incorporated.
 
 ---
 
