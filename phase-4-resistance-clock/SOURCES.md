@@ -60,6 +60,26 @@ Every source listed here is **not yet read in full** for Phase 4 purposes unless
 
 ---
 
+## 5. Zenodo 14224680 — ECDC TESSy AMR data, 1998–2019 (third-party copy)
+
+- **Title:** "The Evolution of Antibiotic Resistance in Europe, 1998–2019"
+- **Authors:** Emons, Martin; Blanquart, François; Lehtinen, Sonja
+- **Preprint DOI:** 10.1101/2023.09.27.23296241
+- **Zenodo record URL (confirmed opens, fetched 2026-12-31):** `https://zenodo.org/records/14224680`
+- **File used:** `summary_AMR_filtered.csv` — download URL confirmed: `https://zenodo.org/records/14224680/files/summary_AMR_filtered.csv?download=1` — size 2.5 MB (2,459,135 bytes on disk).
+- **What the file contains:** Antimicrobial resistance rates for invasive isolates from 29 European countries, inpatient only (`patientType = INPAT`), years 1999–2019. Resistance metric is **I+R combined** (intermediate + resistant; field `N_I_R`); `p` column is the I+R fraction. Columns: `Year`, `Country`, `Pathogen`, `Antibiotic`, `patientType`, `N_S`, `test`, `N_tested`, `N`, `p`, `ci_span`, `p_min`, `p_max`, `Antibiotic_long`, `Antibiotic_class`, `Pathogen_long`, `combR`, `N_I_R`. Note: `N_tested` is `NA` throughout; use `N` (total isolates with AST result) as the denominator.
+- **Data origin:** Third-party copy of ECDC TESSy (The European Surveillance System) data, supplied by 30 participating countries to ECDC. Not a direct ECDC download; provenance depends on the authors' data access agreement.
+- **Pathogens (EARS-Net codes):** ACISPP, ENCFAE, ENCFAI, ESCCOL, KLEPNE, PSEAER, STAAUR, STRPNE (8 pathogens, 11,876 rows total).
+- **Antibiotics:** 36 distinct codes (AMP, CAZ, CIP, GEN, IPM, MEM, OXA, VAN, etc.; see antibiotic list above for full set).
+- **Year range:** 1999–2019 (21 years). Ends 2019.
+- **Countries:** 29.
+- **Combinations with ≥ 8 years where N ≥ 30:** 706.
+- **Licence:** not stated on Zenodo record page.
+- **Cross-check against Atlas export (KLEPNE, carbapenems):** Atlas shows R-only percentage; Zenodo shows I+R combined. For overlapping Austria country-years (2005–2016), Zenodo p(I+R) equals or exceeds Atlas R% in every row, consistent with the known difference. Both sources agree at near-zero resistance for 2005–2006; diverge by 0.4–0.7 percentage points in later years where intermediate isolates are present. Note: Atlas aggregates all carbapenems as a class; Zenodo has per-antibiotic rows (IPM/MEM/ETP separately), which contributes to additional differences.
+- **Status:** Read in part (columns, year range, pathogens, antibiotics, patientType, cross-check with Atlas performed 2026-12-31).
+
+---
+
 ## Notes on Coverage Gaps
 
 - The GLASS data in Phase 1 covers only 4 years (2017–2020). A resistance clock with longer time series would require ECDC EARS-Net or later GLASS releases.
