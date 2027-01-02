@@ -20,12 +20,13 @@ CACHE_TTL_DAYS = {
 URLS = {
     "apd_fasta": "https://aps.unmc.edu/assets/sequences/APD_sequence_release_09142020.fasta",
     "dramp_general": "https://ndownloader.figshare.com/files/49808610",
-    "dbaasp_api": "https://dbaasp.org/api/v2",
+    "dbaasp_api": "https://dbaasp.org",
     "glass_csv": "https://raw.githubusercontent.com/qleclerc/GLASS2022/master/compiled_WHO_GLASS_2022.csv",
 }
 
-DBAASP_PAGE_SIZE = 200
-DBAASP_DELAY = 0.5  # seconds between API requests
+DBAASP_LIST_ENDPOINT = "/peptides"      # GET params: limit, offset
+DBAASP_DETAIL_ENDPOINT = "/peptides/{id}"
+DBAASP_DELAY = 1.0  # seconds between requests
 
 # 8 WHO GLASS priority pathogens
 PRIORITY_PATHOGENS = [

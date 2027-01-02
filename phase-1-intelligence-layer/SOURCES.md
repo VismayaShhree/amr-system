@@ -36,8 +36,27 @@ All files retrieved 2026-12-29. Cached under `data/cache/`; excluded from git by
 
 ## DBAASP
 
-- **Status**: Not ingested.
-- **Reason**: The DBAASP REST API (`https://dbaasp.org/api/v2/peptides`) returns HTTP 403 from non-browser clients as of 2026-12-29. DBAASP contains approximately 15,000 antimicrobial peptides with structured MIC data; its absence is a significant gap in peptide coverage.
+- **Status**: Endpoint verified, full ingest not run yet. See `DBAASP_CHECK.md` for field names, the activity-field trap, and terms notes.
+- **Base URL**: `https://dbaasp.org`
+- **Detail endpoint**: `GET /peptides/{id}` — verified HTTP 200 for IDs 1 and 107.
+- **List endpoint**: `GET /peptides?limit=...&offset=...` — returns HTTP 200 but response is a JSON object (dict); items key not yet identified. The list pagination structure needs one additional unauthenticated request before full ingest is safe. See `DBAASP_CHECK.md`.
+- **Previous blocker resolved**: The earlier 403 was caused by the wrong base URL (`https://dbaasp.org/api/v2`). The correct base is `https://dbaasp.org`.
+- **Activity field caveat**: DBAASP's `activity` field is a server-computed µg/mL conversion. It is wrong for peptides with empty top-level sequences (uses MW of water 18.02 g/mol instead of the peptide MW). Downstream code must use `concentration` + `unit` and compute its own conversion.
+- **Terms**: redistribution with attribution permitted; bulk access and rate limits not addressed.
+
+To run the full ingest (from repo root, after resolving the list pagination key):
+
+```bash
+python -m phase-1-intelligence-layer ingest --source dbaasp
+```
+
+To resume an interrupted fetch (already-saved detail files are skipped automatically):
+
+```bash
+python -m phase-1-intelligence-layer ingest --source dbaasp
+```
+
+The ingestor writes one JSON file per peptide to `data/cache/dbaasp/details/{id}.json` and records all IDs in `data/cache/dbaasp/ids.json`. Interrupting with Ctrl+C and re-running resumes from the last unsaved ID.
 
 ## Drug class exclusion
 
