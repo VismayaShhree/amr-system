@@ -51,3 +51,20 @@ Every Claude call goes through `common/llm.py`, which reads `ANTHROPIC_API_KEY` 
 ```bash
 pip install -r requirements.txt
 ```
+
+Run everything from the repository root.
+
+## Check that it works
+
+```bash
+# Phase 2
+cd phase-2-economic-model && pytest
+
+# Phase 4
+cd phase-4-resistance-clock && python test_clock.py
+
+# Phase 5
+cd phase-5-living-amp-pipeline && python test_parse_mic.py && python test_parse_tox.py && python test_score.py
+```
+
+Phase 1 and Phase 3 have no tests and need data downloads before they can run.

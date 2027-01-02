@@ -9,7 +9,7 @@ from .pipeline import run_ingest, run_match, run_report, run_full, run_stats
 def main():
     parser = argparse.ArgumentParser(
         description="AMR Intelligence Layer — Phase 1",
-        prog="python -m phase_1_intelligence_layer",
+        prog="python -m phase-1-intelligence-layer",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

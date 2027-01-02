@@ -17,18 +17,20 @@ See [SOURCES.md](SOURCES.md) for exact URLs, file sizes, and row-level caveats.
 
 ## How to run
 
+Run every command from the repository root.
+
 ```bash
 pip install -r requirements.txt
 cp .env.example .env   # ANTHROPIC_API_KEY required only for --no-llm=false
 
 # Fetch all data sources and populate the database
-python -m phase_1_intelligence_layer ingest
+python -m phase-1-intelligence-layer ingest
 
 # Generate a structured report (no Claude call required)
-python -m phase_1_intelligence_layer report --min-pct 25 --no-llm
+python -m phase-1-intelligence-layer report --min-pct 25 --no-llm
 
 # Full pipeline in one command
-python -m phase_1_intelligence_layer run --min-pct 25
+python -m phase-1-intelligence-layer run --min-pct 25
 ```
 
 The `--min-pct` flag sets the minimum weighted resistance percentage to include a pathogen. `--no-llm` skips the Claude narrative and writes a data-only Markdown table.
