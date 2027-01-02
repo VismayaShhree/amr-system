@@ -87,9 +87,13 @@ Per DBAASP website terms (as of 2027-01-02):
 - Bulk access and rate limits are not explicitly addressed.
 - Stay polite: use `DBAASP_DELAY = 1.0` s between requests and retry with backoff.
 
-**TODO:** paste the exact acknowledgement/citation sentence required by DBAASP here:
+**Acknowledgement** (required in any public material using DBAASP data):
 
-> _[paste required acknowledgement sentence from https://dbaasp.org/about or terms page]_
+> Data were obtained from the DBAASP (https://dbaasp.org) which is an open-access AMP data resource supported by I. Beritashvili Center of Experimental Biomedicine (IBCEB), Tbilisi, Georgia and the National Institute of Allergy and Infectious Diseases (NIAID) Office of Cyber Infrastructure and Computational Biology (OCICB) in Bethesda, MD. These data were collected and submitted by members of the DBAASP team.
+
+**Citation** (required in any public material using DBAASP data):
+
+> Pirtskhalava M, Amstrong AA, Grigolava M, Chubinidze M, Alimbarashvili E, Vishnepolsky B, Gabrielian A, Rosenthal A, Hurt DE, Tartakovsky M. DBAASP v3: database of antimicrobial/cytotoxic activity and structure of peptides as a resource for development of new therapeutics. Nucleic Acids Research 49(D1):D288-D297, 8 January 2021. https://doi.org/10.1093/nar/gkaa991
 
 ## Endpoint status summary
 
