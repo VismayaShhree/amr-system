@@ -39,7 +39,9 @@ All files retrieved 2026-12-29. Cached under `data/cache/`; excluded from git by
 - **Status**: Endpoint verified, full ingest not run yet. See `DBAASP_CHECK.md` for field names, the activity-field trap, and terms notes.
 - **Base URL**: `https://dbaasp.org`
 - **Detail endpoint**: `GET /peptides/{id}` — verified HTTP 200 for IDs 1 and 107.
-- **List endpoint**: `GET /peptides?limit=...&offset=...` — returns HTTP 200 but response is a JSON object (dict); items key not yet identified. The list pagination structure needs one additional unauthenticated request before full ingest is safe. See `DBAASP_CHECK.md`.
+- **List endpoint**: `GET /peptides?limit=100&offset=N` — returns `{"data": [...], "totalCount": 25542}`. Pagination terminates when `offset >= totalCount`. Count verified against `totalCount` before writing cache.
+- **Total peptides**: 25,542 as of 2027-01-02.
+- **Estimated ingest time**: ~7 hours 10 minutes at 1 request/second. Resumable: re-run after interruption; already-saved detail files are skipped.
 - **Previous blocker resolved**: The earlier 403 was caused by the wrong base URL (`https://dbaasp.org/api/v2`). The correct base is `https://dbaasp.org`.
 - **Activity field caveat**: DBAASP's `activity` field is a server-computed µg/mL conversion. It is wrong for peptides with empty top-level sequences (uses MW of water 18.02 g/mol instead of the peptide MW). Downstream code must use `concentration` + `unit` and compute its own conversion.
 - **Terms**: redistribution with attribution permitted; bulk access and rate limits not addressed.
@@ -47,19 +49,21 @@ All files retrieved 2026-12-29. Cached under `data/cache/`; excluded from git by
 - **Acknowledgement** (required in any public material using DBAASP data): "Data were obtained from the DBAASP (https://dbaasp.org) which is an open-access AMP data resource supported by I. Beritashvili Center of Experimental Biomedicine (IBCEB), Tbilisi, Georgia and the National Institute of Allergy and Infectious Diseases (NIAID) Office of Cyber Infrastructure and Computational Biology (OCICB) in Bethesda, MD. These data were collected and submitted by members of the DBAASP team."
 - **Citation** (required in any public material using DBAASP data): Pirtskhalava M, Amstrong AA, Grigolava M, Chubinidze M, Alimbarashvili E, Vishnepolsky B, Gabrielian A, Rosenthal A, Hurt DE, Tartakovsky M. DBAASP v3: database of antimicrobial/cytotoxic activity and structure of peptides as a resource for development of new therapeutics. Nucleic Acids Research 49(D1):D288-D297, 8 January 2021. https://doi.org/10.1093/nar/gkaa991
 
-To run the full ingest (from repo root, after resolving the list pagination key):
+**Do not run the full fetch from the Claude terminal.** Run it from a normal terminal tab.
+
+To run the full ingest (from the repository root):
 
 ```bash
-python -m phase-1-intelligence-layer ingest --source dbaasp
+python -m phase-1-intelligence-layer ingest
 ```
 
-To resume an interrupted fetch (already-saved detail files are skipped automatically):
+To keep the Mac awake for the full ~7 hours:
 
 ```bash
-python -m phase-1-intelligence-layer ingest --source dbaasp
+caffeinate -i python -m phase-1-intelligence-layer ingest
 ```
 
-The ingestor writes one JSON file per peptide to `data/cache/dbaasp/details/{id}.json` and records all IDs in `data/cache/dbaasp/ids.json`. Interrupting with Ctrl+C and re-running resumes from the last unsaved ID.
+To resume an interrupted fetch, run the same command again. The ingestor writes one JSON file per peptide to `data/cache/dbaasp/details/{id}.json` and records all IDs in `data/cache/dbaasp/ids.json`. Already-saved detail files are skipped automatically.
 
 ## Drug class exclusion
 

@@ -143,9 +143,9 @@ def test_normal_record():
     print("=== test_normal_record ===")
     with tempfile.TemporaryDirectory() as td:
         ing = DbaaspIngestor(cache_dir=Path(td), force=True)
+        # totalCount=2, cap=2 → offset=2 >= 2, no second list page needed
         side = [
-            _resp(200, [{"id": 1}, {"id": 2}]),
-            _resp(200, []),
+            _resp(200, {"data": [{"id": 1}, {"id": 2}], "totalCount": 2}),
             _resp(200, DETAIL_1),
             _resp(200, {"id": 2, "name": "P2", "sequence": "CC",
                         "targetActivities": [], "hemoliticCytotoxicActivities": [],
@@ -176,9 +176,9 @@ def test_multichain_empty_sequence():
     print("=== test_multichain_empty_sequence ===")
     with tempfile.TemporaryDirectory() as td:
         ing = DbaaspIngestor(cache_dir=Path(td), force=True)
+        # totalCount=1, cap=1 → offset=1 >= 1, no second list page needed
         side = [
-            _resp(200, [{"id": 42}]),
-            _resp(200, []),
+            _resp(200, {"data": [{"id": 42}], "totalCount": 1}),
             _resp(200, DETAIL_MULTI),
         ]
         with patch("requests.get", side_effect=side), patch("time.sleep"):
@@ -217,17 +217,41 @@ def test_403_raises_no_cache():
     print("PASS\n")
 
 
-def test_empty_list_raises():
-    print("=== test_empty_list_raises ===")
+def test_empty_data_raises():
+    print("=== test_empty_data_raises ===")
     with tempfile.TemporaryDirectory() as td:
         ing = DbaaspIngestor(cache_dir=Path(td), force=True)
-        with patch("requests.get", return_value=_resp(200, [])), patch("time.sleep"):
+        with patch("requests.get",
+                   return_value=_resp(200, {"data": [], "totalCount": 0})), \
+             patch("time.sleep"):
             try:
                 ing.fetch()
                 raise AssertionError("expected ValueError, none raised")
             except ValueError as e:
                 assert "0 peptides" in str(e) or "no IDs" in str(e), str(e)
-        assert not ing._ids_path.exists(), "ids.json must not exist after empty list"
+        assert not ing._ids_path.exists(), "ids.json must not exist after empty data"
+        assert not ing._meta_path.exists(), "meta.json must not exist"
+    print("PASS\n")
+
+
+def test_id_count_mismatch():
+    print("=== test_id_count_mismatch ===")
+    with tempfile.TemporaryDirectory() as td:
+        ing = DbaaspIngestor(cache_dir=Path(td), force=True)
+        # Server says totalCount=5 but only 3 IDs exist: pages run until empty
+        side = [
+            _resp(200, {"data": [{"id": 1}, {"id": 2}], "totalCount": 5}),  # cap=2
+            _resp(200, {"data": [{"id": 3}], "totalCount": 5}),              # offset=2
+            _resp(200, {"data": [], "totalCount": 5}),                        # offset=4, empty → break
+        ]
+        with patch("requests.get", side_effect=side), patch("time.sleep"):
+            try:
+                ing.fetch()
+                raise AssertionError("expected RuntimeError, none raised")
+            except RuntimeError as e:
+                assert "3" in str(e) and "5" in str(e), \
+                    f"error must contain both counts: {e}"
+        assert not ing._ids_path.exists(), "ids.json must not exist after count mismatch"
         assert not ing._meta_path.exists(), "meta.json must not exist"
     print("PASS\n")
 
@@ -275,6 +299,7 @@ if __name__ == "__main__":
     test_normal_record()
     test_multichain_empty_sequence()
     test_403_raises_no_cache()
-    test_empty_list_raises()
+    test_empty_data_raises()
+    test_id_count_mismatch()
     test_resume_skips_saved()
     print("All tests passed.")

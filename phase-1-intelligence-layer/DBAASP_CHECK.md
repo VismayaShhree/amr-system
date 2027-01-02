@@ -74,11 +74,40 @@ The normalized field is named `activity_as_given_unsafe` to make this explicit. 
 
 For ID 107 (Dermaseptin S4, sequence present): unit is already `µg/ml` so `activity = 8.0` is correct.
 
-## List endpoint status
+## List endpoint structure (confirmed)
 
-The list endpoint at `/peptides?limit=100&offset=0` returned HTTP 200 but the response is a JSON object (dict), not a list. None of the standard pagination keys (`results`, `peptides`, `data`, `items`, `content`) contained items. The dict structure was not printed in the check.
+The list endpoint returns a JSON object:
 
-**TODO before running full ingest:** make one additional call and print `list(response.json().keys())` to identify the correct items key, then update `fetch()` in `ingest/dbaasp.py` accordingly.
+```json
+{
+  "data": [ {"id": 1, ...}, ... ],
+  "totalCount": 25542
+}
+```
+
+- Items are under `"data"` (list).
+- `"totalCount"` is the server-reported total (25,542 at the time of checking).
+- `fetch()` pages with `limit=100&offset=N` until `offset >= totalCount`.
+- After collecting all IDs, `fetch()` verifies `len(ids) == totalCount`; a mismatch raises a `RuntimeError` with both counts and writes no cache.
+
+## Full ingest timing and command
+
+**Total peptides**: 25,542 (as of 2027-01-02).
+
+**Estimated time**: ~25,542 detail requests + ~256 list pages = ~25,800 requests at 1 s each ≈ **7 hours 10 minutes**. The fetch is resumable: interrupt at any time and re-run; already-saved detail files are skipped.
+
+**Do not run the full fetch from the Claude terminal.** Run it from a normal terminal tab.
+
+```bash
+# From the repository root
+python -m phase-1-intelligence-layer ingest
+```
+
+To keep the Mac awake for the duration:
+
+```bash
+caffeinate -i python -m phase-1-intelligence-layer ingest
+```
 
 ## Terms summary
 

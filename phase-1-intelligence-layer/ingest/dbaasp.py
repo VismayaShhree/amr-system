@@ -59,57 +59,48 @@ class DbaaspIngestor(BaseIngestor):
 
         # ── Stage A: collect all peptide IDs ─────────────────────────────────
         if not self._ids_path.exists() or self.force:
-            print("[dbaasp] Stage A: probing list with limit=100")
-            probe = self._get(f"{list_url}?limit=100&offset=0")
+            print("[dbaasp] Stage A: fetching first page (limit=100)")
+            first_resp = self._get(f"{list_url}?limit=100&offset=0")
             time.sleep(DBAASP_DELAY)
-            items = (
-                probe
-                if isinstance(probe, list)
-                else (
-                    probe.get("results")
-                    or probe.get("peptides")
-                    or probe.get("data")
-                    or probe.get("items")
-                    or probe.get("content")
-                    or []
-                )
-            )
+
+            if isinstance(first_resp, list):
+                items = first_resp
+                total_count: int | None = None
+            else:
+                items = first_resp.get("data", [])
+                total_count = first_resp.get("totalCount")
+
             if not items:
                 raise ValueError(
                     "[dbaasp] list endpoint returned 0 peptides — aborting. "
                     "No cache written."
                 )
             cap = len(items)
-            print(f"[dbaasp] server returned {cap} items for limit=100; using page size {cap}")
+            print(f"[dbaasp] totalCount={total_count}, first page returned {cap} items")
 
             all_ids: list[int] = [p["id"] for p in items if "id" in p]
             offset = cap
-            while True:
-                data = self._get(f"{list_url}?limit={cap}&offset={offset}")
+
+            while total_count is None or offset < total_count:
+                page_resp = self._get(f"{list_url}?limit={cap}&offset={offset}")
                 time.sleep(DBAASP_DELAY)
                 batch = (
-                    data
-                    if isinstance(data, list)
-                    else (
-                        data.get("results")
-                        or data.get("peptides")
-                        or data.get("data")
-                        or data.get("items")
-                        or data.get("content")
-                        or []
-                    )
+                    page_resp.get("data", []) if isinstance(page_resp, dict) else page_resp
                 )
                 if not batch:
                     break
                 all_ids.extend(p["id"] for p in batch if "id" in p)
-                print(f"[dbaasp] Stage A: {len(all_ids)} IDs collected (offset={offset})")
-                if len(batch) < cap:
-                    break
+                print(f"[dbaasp] Stage A: {len(all_ids)}/{total_count} IDs collected")
                 offset += cap
 
             if not all_ids:
                 raise ValueError(
                     "[dbaasp] no IDs collected after paging — aborting. No cache written."
+                )
+            if total_count is not None and len(all_ids) != total_count:
+                raise RuntimeError(
+                    f"[dbaasp] ID count mismatch: collected {len(all_ids)} IDs but "
+                    f"server reported totalCount={total_count}. Not writing cache."
                 )
             self._ids_path.write_text(json.dumps(all_ids))
             print(f"[dbaasp] Stage A done: {len(all_ids)} IDs saved")
